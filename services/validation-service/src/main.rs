@@ -78,4 +78,17 @@ mod tests {
     fn missing_authorization_overall_fails() {
         assert_eq!(("FAIL", "PASS", "FAIL"), evaluate_variant("missing_authorization"));
     }
+
+    #[test]
+    fn block_all_fails_benign_operation() {
+        assert_eq!(("PASS", "FAIL", "FAIL"), evaluate_variant("block_all"));
+    }
+
+    #[test]
+    fn unknown_variant_is_inconclusive_not_pass() {
+        assert_eq!(
+            ("INCONCLUSIVE", "INCONCLUSIVE", "INCONCLUSIVE"),
+            evaluate_variant("unknown")
+        );
+    }
 }

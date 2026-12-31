@@ -11,9 +11,9 @@ Branch: dev-nith
 | Dependency inventory | IN_PROGRESS | Local tool inventory captured |
 | Workspace service | IN_PROGRESS | Spring API and controller tests |
 | Reasoning service | IN_PROGRESS | Deterministic demo findings, paths and what-if |
-| Artifact service | IN_PROGRESS | Rust extraction endpoint and SHA-256 hashing |
+| Artifact service | IN_PROGRESS | Rust extraction endpoint, SHA-256 hashing and 3 unit tests |
 | AI service | VERIFIED | Offline fixture service and 2 pytest tests |
-| Validation service | IN_PROGRESS | Logical dual-oracle variants and 2 Rust tests |
+| Validation service | IN_PROGRESS | Logical dual-oracle variants and 4 Rust tests |
 | Frontend | IN_PROGRESS | React build and 1 component test |
 | Synthetic fixture dataset | IN_PROGRESS | Manifest and three demo variants |
 | Demo/Make automation | IN_PROGRESS | Make targets and PowerShell scripts |

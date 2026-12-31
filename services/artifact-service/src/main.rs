@@ -20,14 +20,8 @@ struct Extraction {
 }
 
 async fn extract(Json(req): Json<RegisterRequest>) -> Json<Extraction> {
-    let mut digest = Sha256::new();
-    digest.update(req.content.as_bytes());
-    let hash = hex::encode(digest.finalize());
-    let diagnostics = if req.content.len() > 1_000_000 {
-        vec!["PAYLOAD_TOO_LARGE".to_string()]
-    } else {
-        Vec::new()
-    };
+    let hash = sha256_hex(req.content.as_bytes());
+    let diagnostics = extract_diagnostics(&req.kind, &req.content);
     Json(Extraction {
         id: uuid::Uuid::new_v4().to_string(),
         status: if diagnostics.is_empty() { "completed".to_string() } else { "failed".to_string() },
@@ -35,6 +29,22 @@ async fn extract(Json(req): Json<RegisterRequest>) -> Json<Extraction> {
         content_hash: hash,
         diagnostics,
     })
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let mut digest = Sha256::new();
+    digest.update(bytes);
+    hex::encode(digest.finalize())
+}
+
+fn extract_diagnostics(kind: &str, content: &str) -> Vec<String> {
+    if content.len() > 1_000_000 {
+        return vec!["PAYLOAD_TOO_LARGE".to_string()];
+    }
+    if kind == "application/json" && serde_json::from_str::<serde_json::Value>(content).is_err() {
+        return vec!["INVALID_JSON".to_string()];
+    }
+    Vec::new()
 }
 
 async fn health() -> Json<serde_json::Value> {
@@ -49,4 +59,34 @@ async fn main() {
         .route("/health/live", get(health));
     let addr = SocketAddr::from(([0, 0, 0, 0], 8083));
     axum::serve(tokio::net::TcpListener::bind(addr).await.unwrap(), app).await.unwrap();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{extract_diagnostics, sha256_hex};
+
+    #[test]
+    fn hashes_exact_bytes() {
+        assert_eq!(
+            "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824",
+            sha256_hex(b"hello")
+        );
+    }
+
+    #[test]
+    fn rejects_malformed_json_without_treating_it_as_extracted() {
+        assert_eq!(
+            vec!["INVALID_JSON".to_string()],
+            extract_diagnostics("application/json", "{broken")
+        );
+    }
+
+    #[test]
+    fn rejects_payload_over_byte_bound() {
+        let content = "x".repeat(1_000_001);
+        assert_eq!(
+            vec!["PAYLOAD_TOO_LARGE".to_string()],
+            extract_diagnostics("application/json", &content)
+        );
+    }
 }
