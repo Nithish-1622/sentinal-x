@@ -1,0 +1,23 @@
+openapi: 3.1.0
+info:
+  title: Sentinel-X Workspace API
+  version: 1.0.0
+paths:
+  /api/v1/projects:
+    get:
+      operationId: listProjects
+      responses:
+        "200": { description: Project list }
+    post:
+      operationId: createProject
+      responses:
+        "200": { description: Created project }
+  /api/v1/projects/{projectId}/snapshots:
+    post:
+      parameters:
+        - name: projectId
+          in: path
+          required: true
+          schema: { type: string }
+      responses:
+        "200": { description: Published snapshot }

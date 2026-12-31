@@ -1,0 +1,7 @@
+.git
+.github
+node_modules
+target
+.venv
+dist
+*.log

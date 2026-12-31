@@ -1,1 +1,61 @@
-# sentinal-x
+# Sentinel-X Studio
+
+Sentinel-X is an evidence-driven, AI-assisted embedded cybersecurity
+assessment application. The initial release is simulation-only and targets
+synthetic automotive CAN/UDS workflows. It does not provide real-vehicle,
+hardware, certification or production penetration-testing claims.
+
+## Repository entry points
+
+- Product requirements: [specs/01-PRODUCT.md](specs/01-PRODUCT.md)
+- Technology policy: [specs/02-TECH-STACK.md](specs/02-TECH-STACK.md)
+- Engineering design: [specs/03-ENGINEERING-DESIGN.md](specs/03-ENGINEERING-DESIGN.md)
+- Implementation status: [docs/implementation/STATUS.md](docs/implementation/STATUS.md)
+- Requirement traceability: [docs/implementation/TRACEABILITY.md](docs/implementation/TRACEABILITY.md)
+- Verification record: [docs/implementation/VERIFICATION.md](docs/implementation/VERIFICATION.md)
+
+## Local demo
+
+Prerequisites: Git, JDK 21, Maven 3.9.11, Node 24, Python 3.13/3.14, uv,
+Rust 1.101+, Docker Engine and Docker Compose.
+
+```powershell
+make doctor
+make bootstrap
+make build
+make up
+make demo
+```
+
+Open `http://localhost:5173`. The UI explicitly labels offline fixture AI and
+logical simulation. It is not a real-CAN or real-vehicle test.
+
+Service ports:
+
+- Frontend: `5173`
+- Workspace: `8081`
+- Reasoning: `8082`
+- Artifact: `8083`
+- Validation: `8084`
+- AI fixture: `8085`
+- PostgreSQL: `5432`
+- RabbitMQ AMQP: `5672`, management `15672`
+
+## Required commands
+
+```powershell
+make bootstrap
+make build
+make up
+make migrate
+make seed
+make test
+make test-e2e
+make demo
+make benchmark
+make verify
+make down
+```
+
+`make verify` is a fail-fast aggregate build/test command. Native `vcan` tests
+remain an eligible Linux-only profile and are not claimed when unavailable.

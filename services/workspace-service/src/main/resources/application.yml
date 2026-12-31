@@ -1,0 +1,14 @@
+server:
+  port: 8081
+spring:
+  application:
+    name: workspace-service
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:h2:file:/tmp/sentinelx-workspace;MODE=PostgreSQL}
+    username: ${SPRING_DATASOURCE_USERNAME:sa}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
