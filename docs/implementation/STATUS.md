@@ -17,7 +17,7 @@ Branch: dev-nith
 | Frontend | IN_PROGRESS | React build and 1 component test |
 | Synthetic fixture dataset | IN_PROGRESS | Manifest and three demo variants |
 | Demo/Make automation | IN_PROGRESS | Make targets and PowerShell scripts |
-| CI/release verification | IN_PROGRESS | CI workflow pinned for dev-nith/pre-prod/main; Docker/native profiles remain |
+| CI/release verification | IN_PROGRESS | Workflow definition and release gates remain |
 
 ## Environment inventory
 
