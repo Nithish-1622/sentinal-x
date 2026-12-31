@@ -15,6 +15,7 @@ describe("Sentinel-X Studio", () => {
     expect(screen.getByText("Fixture mode")).toBeInTheDocument();
     expect(screen.getByText(/Unauthorized request is rejected/i)).toBeInTheDocument();
     expect(screen.getByText(/Authorized request succeeds/i)).toBeInTheDocument();
+    expect(screen.queryByText("Example fixture finding F-0001")).not.toBeInTheDocument();
   });
 
   it("uploads a JSON artifact, registers it, and publishes extracted facts", async () => {

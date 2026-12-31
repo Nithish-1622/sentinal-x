@@ -284,13 +284,6 @@ export default function App() {
         </section>
         <div className="grid">
           <article>
-            <h3>Example fixture finding F-0001</h3>
-            <p>Static synthetic example; not derived from the uploaded artifact.</p>
-            <p className="status">Under investigation</p>
-            <p>Potential unauthorized diagnostic access via TCU → Gateway → DiagnosticECU.</p>
-            <dl><dt>Authorization</dt><dd>UNKNOWN</dd><dt>Route</dt><dd>SATISFIED</dd></dl>
-          </article>
-          <article>
             <h3>Fixture dual-oracle scenario</h3>
             <p><strong>Expected adversarial:</strong> Unauthorized request is rejected.</p>
             <p><strong>Expected benign:</strong> Authorized request succeeds.</p>
