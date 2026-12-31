@@ -11,6 +11,12 @@ async function postJson<T>(url: string, body: object): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+async function getJson<T>(url: string): Promise<T> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Request failed: ${response.status}`);
+  return response.json() as Promise<T>;
+}
+
 type RunResult = {
   run_id: string;
   adversarial_oracle: string;
@@ -88,6 +94,9 @@ type AssessmentResult = {
 
 export default function App() {
   const [result, setResult] = useState<RunResult | null>(null);
+  const [runHistory, setRunHistory] = useState<RunResult[]>([]);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [historyError, setHistoryError] = useState("");
   const [variant, setVariant] = useState("missing_authorization");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -96,6 +105,20 @@ export default function App() {
   const [extraction, setExtraction] = useState<ExtractionResult | null>(null);
   const [snapshot, setSnapshot] = useState<SnapshotResult | null>(null);
   const [assessment, setAssessment] = useState<AssessmentResult | null>(null);
+
+  async function refreshRunHistory() {
+    setHistoryBusy(true);
+    setHistoryError("");
+    try {
+      setRunHistory(await getJson<RunResult[]>(
+        "/api/validation/projects/demo-project/test-runs",
+      ));
+    } catch (e) {
+      setHistoryError(e instanceof Error ? e.message : "Unable to load persisted test runs.");
+    } finally {
+      setHistoryBusy(false);
+    }
+  }
 
   async function importTopology(file: File) {
     setImportBusy(true);
@@ -169,6 +192,7 @@ export default function App() {
         fixture_variant: variant,
       });
       setResult(run);
+      await refreshRunHistory();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to run fixture");
     } finally {
@@ -277,7 +301,9 @@ export default function App() {
                 <option value="corrected">Corrected enforcement</option>
               </select>
             </label>
-            <button className="run" onClick={runDemo} disabled={busy}>{busy ? "Running..." : "Run synthetic test"}</button>
+            <button className="run" onClick={runDemo} disabled={busy || historyBusy}>
+              {busy ? "Running..." : "Run synthetic test"}
+            </button>
           </article>
           <article className="result">
             <h3>Latest run</h3>
@@ -300,6 +326,22 @@ export default function App() {
                 ))}
               </ol>
             </>}
+          </article>
+          <article aria-label="Persisted test run history">
+            <h3>Persisted test run history</h3>
+            <p>Project-scoped runs retained by the validation service.</p>
+            <button onClick={refreshRunHistory} disabled={historyBusy}>
+              {historyBusy ? "Loading history..." : "Refresh history"}
+            </button>
+            {historyError && <p className="error" role="alert">{historyError}</p>}
+            {!history.length && !historyError && <p>No persisted runs loaded.</p>}
+            {runHistory.map((run) => (
+              <article key={run.run_id}>
+                <h4><code>{run.run_id}</code></h4>
+                <p>Adversarial: {run.adversarial_oracle}; benign: {run.benign_oracle}</p>
+                <p>Overall: {run.overall}; approval reference: {run.approval_verification}</p>
+              </article>
+            ))}
           </article>
         </div>
       </section>

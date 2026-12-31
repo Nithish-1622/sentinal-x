@@ -3,7 +3,7 @@
 | Gate | Status | Command | Result |
 |---|---|---|---|
 | G1 Reproducible build | IN_PROGRESS | Java package, locked Rust release build, frontend production build | Java and Rust package builds passed; frontend production build passed; Docker image builds and PostgreSQL runtime remain blocked by unavailable Linux engine |
-| G2 Contracts | IN_PROGRESS | `powershell -NoProfile -File scripts/test.ps1` | 47 distinct tests passed: Java 19, Rust 23, Python 2, frontend 3; frontend production build passed |
+| G2 Contracts | IN_PROGRESS | `powershell -NoProfile -File scripts/test.ps1` | 48 distinct tests passed: Java 19, Rust 23, Python 2, frontend 4; frontend production build passed |
 | G3 Evidence | IN_PROGRESS | `mvn -f services/reasoning-service/pom.xml test` | Assessment input is fetched from the workspace snapshot API, digest checked, provenance locators retained, and results persisted; no authorization assumption is promoted to implementation evidence |
 | G4 Ingestion | IN_PROGRESS | `cargo test --workspace --locked` | JSON hash, malformed input and topology fact tests |
 | G5 Reasoning | IN_PROGRESS | `mvn -f services/reasoning-service/pom.xml test` | 12 reasoning tests cover three-valued logic, static-vs-declared facts, bounded routes, pending-review obligation persistence and H2 storage; live cross-service/PostgreSQL test remains blocked by Docker |
@@ -24,7 +24,7 @@
 
 ## Current local checks
 
-- `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test.ps1` — 47 tests passed: Java 19, Rust 23, frontend 3, Python 2; no failures or skips.
+- `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test.ps1` — 48 tests passed: Java 19, Rust 23, frontend 4, Python 2; no failures or skips.
 - `mvn -f services/java/pom.xml package -DskipTests` — both Java service jars packaged.
 - `cargo build --release --locked -p artifact-service -p validation-service` — passed; changed Rust package formatting check passed.
 - `docker compose config -q` — passed. Container startup, Docker image builds, PostgreSQL integration and actual workspace-to-reasoning HTTP flow remain unverified because the Docker Linux engine is unavailable.

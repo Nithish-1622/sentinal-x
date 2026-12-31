@@ -99,33 +99,65 @@ describe("Sentinel-X Studio", () => {
   });
 
   it("runs only the synthetic state-machine fixture and discloses unverified approval", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
-      ok: true,
-      json: async () => ({
-        run_id: "RUN-0123456789abcdef01234567",
-        adversarial_oracle: "PASS",
-        benign_oracle: "PASS",
-        overall: "PASS",
-        environment_profile: "logical-v1",
-        execution_kind: "synthetic_state_machine",
-        approval_verification: "not_verified",
-        trace: [{
-          sequence: 1,
-          case_id: "unauthorized_protected_operation",
-          policy: "require_authorization_fixture",
-          decision: "REJECTED",
-        }],
-      }),
-    });
+    const run = {
+      run_id: "RUN-0123456789abcdef01234567",
+      adversarial_oracle: "PASS",
+      benign_oracle: "PASS",
+      overall: "PASS",
+      environment_profile: "logical-v1",
+      execution_kind: "synthetic_state_machine",
+      approval_verification: "not_verified",
+      trace: [{
+        sequence: 1,
+        case_id: "unauthorized_protected_operation",
+        policy: "require_authorization_fixture",
+        decision: "REJECTED",
+      }],
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => run,
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => [run],
+      });
     vi.stubGlobal("fetch", fetchMock);
     render(<App />);
 
     fireEvent.click(screen.getByRole("button", { name: "Run synthetic test" }));
 
-    await waitFor(() => expect(screen.getByText(/approval reference: not_verified/i)).toBeInTheDocument());
+    await waitFor(() => expect(
+      screen.getAllByText(/approval reference: not_verified/i),
+    ).toHaveLength(2));
     expect(screen.getByText(/unauthorized_protected_operation: REJECTED/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText(/RUN-0123456789abcdef01234567/)).toHaveLength(2));
     const [url, options] = fetchMock.mock.calls[0];
     expect(url).toBe("/api/validation/projects/demo-project/test-runs");
     expect(JSON.parse(options.body as string).fixture_variant).toBe("missing_authorization");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/validation/projects/demo-project/test-runs");
+    expect(fetchMock.mock.calls[1][1]).toBeUndefined();
+  });
+
+  it("loads persisted project run history on request", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => [{
+        run_id: "RUN-previous",
+        adversarial_oracle: "PASS",
+        benign_oracle: "FAIL",
+        overall: "FAIL",
+        approval_verification: "not_verified",
+      }],
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh history" }));
+
+    expect(await screen.findByText("Overall: FAIL; approval reference: not_verified"))
+      .toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledWith("/api/validation/projects/demo-project/test-runs");
   });
 });

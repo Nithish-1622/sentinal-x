@@ -16,7 +16,7 @@ Statuses: NOT_STARTED / IN_PROGRESS / VERIFIED / BLOCKED.
 | SX-010 Attack path explorer | IN_PROGRESS | Bounded deterministic external-to-diagnostic route enumeration with cycles, dangling-edge, declared-edge and safety-bound handling; paths persist with prerequisite states and evidence locators; 7 engine tests |
 | SX-011 Security obligations | IN_PROGRESS | Derives pending-review dual-oracle obligations from each conditional/supported diagnostic path, preserves source evidence, persists them with the assessment and renders them in the UI; no approval identity is inferred |
 | SX-012 Adaptive test generation | IN_PROGRESS | Frontend selects one of three named fixture policies and presents two oracle outcomes; free-form plan generation and approval verification remain unimplemented |
-| SX-013 Virtual laboratory | IN_PROGRESS | Deterministic local synthetic state machine with bounded trace, digest/project-bound stable run ID, bounded append-only recovery ledger and project-scoped persistence/retrieval; reviewer approval is explicitly unverified and native vcan remains blocked |
+| SX-013 Virtual laboratory | IN_PROGRESS | Deterministic local synthetic state machine with bounded trace, digest/project-bound stable run ID, bounded append-only recovery ledger, project-scoped API and UI history; reviewer approval is explicitly unverified and native vcan remains blocked |
 | SX-014 Mitigation studio | NOT_STARTED | |
 | SX-015 Redesigned deliverables | NOT_STARTED | |
 | SX-016 Incremental re-assurance | NOT_STARTED | |
