@@ -1,0 +1,8 @@
+{
+  "schema_version": "1.0",
+  "pack": "automotive",
+  "revision": "1.0.0",
+  "license": "CURATED-SUMMARY",
+  "source": "offline curated subset",
+  "coverage": ["STRIDE", "CWE-summary", "CAPEC-summary", "EMB3D-summary"]
+}
