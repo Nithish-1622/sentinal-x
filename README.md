@@ -29,6 +29,13 @@ make demo
 
 Open `http://localhost:5173`. The UI explicitly labels offline fixture AI and
 logical simulation. It is not a real-CAN or real-vehicle test.
+Published service and infrastructure ports bind to loopback only by default;
+the demo does not include OIDC/RBAC or project-membership authorization.
+The demo workspace can import a JSON topology up to 1 MB. Uploaded bytes are
+stored in the project-scoped `artifact-data` volume, while extracted facts,
+artifact references and snapshot digests are recorded by the workspace service.
+Only the documented JSON topology subset is extracted; other import formats
+remain unsupported.
 
 Service ports:
 

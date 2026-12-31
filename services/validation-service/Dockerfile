@@ -3,7 +3,7 @@ WORKDIR /build
 COPY Cargo.toml rust-toolchain.toml ./
 COPY services/rust/crates/contracts ./services/rust/crates/contracts
 COPY services/validation-service ./services/validation-service
-RUN cargo build --release -p validation-service --locked=false
+RUN cargo build --release -p validation-service --locked
 
 FROM debian:bookworm-slim
 RUN useradd -r -u 10004 sentinelx

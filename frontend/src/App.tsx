@@ -19,11 +19,93 @@ type RunResult = {
   environment_profile: string;
 };
 
+type ExtractedFact = {
+  predicate: string;
+  subject: string;
+  object: string | null;
+  locator: string;
+  evidence_level: string;
+};
+
+type ExtractionResult = {
+  status: string;
+  logical_path: string;
+  content_hash: string;
+  storage_key: string;
+  byte_size: number;
+  diagnostics: string[];
+  facts: ExtractedFact[];
+};
+
+type SnapshotResult = {
+  id: string;
+  canonical_digest: string;
+};
+
 export default function App() {
   const [result, setResult] = useState<RunResult | null>(null);
   const [variant, setVariant] = useState("missing_authorization");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [importBusy, setImportBusy] = useState(false);
+  const [importError, setImportError] = useState("");
+  const [extraction, setExtraction] = useState<ExtractionResult | null>(null);
+  const [snapshot, setSnapshot] = useState<SnapshotResult | null>(null);
+
+  async function importTopology(file: File) {
+    setImportBusy(true);
+    setImportError("");
+    setExtraction(null);
+    setSnapshot(null);
+    try {
+      if (file.size === 0 || file.size > 1_000_000) {
+        throw new Error("Choose a non-empty JSON artifact no larger than 1,000,000 bytes.");
+      }
+      if (!file.name.toLowerCase().endsWith(".json")
+          || (file.type && file.type !== "application/json")) {
+        throw new Error("Only application/json files with a .json filename are supported.");
+      }
+
+      const response = await fetch("/api/artifact/extractions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "X-Project-Id": "demo-project",
+          "X-Logical-Path": file.name,
+          "X-Artifact-Kind": "application/json",
+        },
+        body: file,
+      });
+      if (!response.ok) throw new Error(`Extraction request failed: ${response.status}`);
+      const extracted = await response.json() as ExtractionResult;
+      setExtraction(extracted);
+      if (extracted.status !== "completed") {
+        setImportError(extracted.diagnostics.join(", ") || "Artifact extraction failed.");
+        return;
+      }
+
+      await postJson("/api/workspace/projects/demo-project/artifacts", {
+        logical_path: extracted.logical_path,
+        kind: "application/json",
+        content_hash: `sha256:${extracted.content_hash}`,
+        storage_key: extracted.storage_key,
+        byte_size: extracted.byte_size,
+      });
+      const published = await postJson<SnapshotResult>(
+        "/api/workspace/projects/demo-project/snapshots",
+        {
+          source_artifact_hash: `sha256:${extracted.content_hash}`,
+          facts: extracted.facts,
+          coverage_flags: [],
+        },
+      );
+      setSnapshot(published);
+    } catch (e) {
+      setImportError(e instanceof Error ? e.message : "Unable to import artifact.");
+    } finally {
+      setImportBusy(false);
+    }
+  }
 
   async function runDemo() {
     setBusy(true);
@@ -61,17 +143,49 @@ export default function App() {
           <div><p>Project / demo-project</p><h2>Synthetic Automotive Demo</h2></div>
         </header>
         <div className="banner">Simulation-only. No real ECU, CAN hardware or vehicle operations.</div>
+        <section className="import-panel" aria-labelledby="import-title">
+          <h3 id="import-title">Import topology JSON</h3>
+          <p>Upload a synthetic or authorized JSON topology (maximum 1 MB). Original bytes are stored in the local artifact store.</p>
+          <label htmlFor="artifact-upload">Engineering artifact</label>
+          <input
+            id="artifact-upload"
+            type="file"
+            accept=".json,application/json"
+            disabled={importBusy}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void importTopology(file);
+            }}
+          />
+          {importBusy && <p role="status">Extracting and publishing…</p>}
+          {importError && <p className="error" role="alert">{importError}</p>}
+          {extraction && <>
+            <p>Artifact SHA-256: <code>{extraction.content_hash}</code> ({extraction.byte_size} bytes)</p>
+            <p>Extracted {extraction.facts.length} supported facts from <code>{extraction.logical_path}</code>.</p>
+            {snapshot && <p role="status">Snapshot published: <code>{snapshot.canonical_digest}</code></p>}
+            <ul className="fact-list">
+              {extraction.facts.map((fact, index) => (
+                <li key={`${fact.locator}-${index}`}>
+                  <code>{fact.locator}</code> — {fact.predicate}: {fact.subject}
+                  {fact.object ? ` → ${fact.object}` : ""} ({fact.evidence_level})
+                </li>
+              ))}
+            </ul>
+          </>}
+        </section>
         <div className="grid">
           <article>
-            <h3>Finding F-0001</h3>
+            <h3>Example fixture finding F-0001</h3>
+            <p>Static synthetic example; not derived from the uploaded artifact.</p>
             <p className="status">Under investigation</p>
             <p>Potential unauthorized diagnostic access via TCU → Gateway → DiagnosticECU.</p>
             <dl><dt>Authorization</dt><dd>UNKNOWN</dd><dt>Route</dt><dd>SATISFIED</dd></dl>
           </article>
           <article>
-            <h3>Approved dual oracle</h3>
-            <p><strong>Adversarial:</strong> Unauthorized request is rejected.</p>
-            <p><strong>Benign:</strong> Authorized request succeeds.</p>
+            <h3>Fixture dual-oracle scenario</h3>
+            <p><strong>Expected adversarial:</strong> Unauthorized request is rejected.</p>
+            <p><strong>Expected benign:</strong> Authorized request succeeds.</p>
             <label>Fixture variant
               <select value={variant} onChange={(e) => setVariant(e.target.value)}>
                 <option value="missing_authorization">Missing authorization</option>
@@ -83,6 +197,7 @@ export default function App() {
           </article>
           <article className="result">
             <h3>Latest run</h3>
+            <p>Logical fixture outcome; not an observation from an ECU or vehicle.</p>
             {error && <p className="error">{error}</p>}
             {!result && <p>No run executed in this view.</p>}
             {result && <>

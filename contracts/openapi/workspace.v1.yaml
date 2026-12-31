@@ -12,12 +12,48 @@ paths:
       operationId: createProject
       responses:
         "200": { description: Created project }
-  /api/v1/projects/{projectId}/snapshots:
+  /api/v1/projects/{projectId}/artifacts:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string }
     post:
-      parameters:
-        - name: projectId
-          in: path
-          required: true
-          schema: { type: string }
+      operationId: registerStoredArtifact
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [logical_path, kind, content_hash, storage_key, byte_size]
+              properties:
+                logical_path: { type: string, maxLength: 255 }
+                kind: { type: string, enum: [application/json] }
+                content_hash: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
+                storage_key: { type: string, maxLength: 512 }
+                byte_size: { type: integer, minimum: 1, maximum: 1000000 }
       responses:
-        "200": { description: Published snapshot }
+        "200": { description: Stored artifact registered }
+        "400": { description: Artifact reference is invalid or outside the project scope }
+  /api/v1/projects/{projectId}/snapshots:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      operationId: publishSnapshot
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [facts, coverage_flags]
+              properties:
+                source_artifact_hash: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
+                facts: { type: array, items: { type: object } }
+                coverage_flags: { type: array, items: { type: string } }
+      responses:
+        "200": { description: Immutable canonical snapshot published }

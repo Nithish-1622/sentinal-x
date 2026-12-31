@@ -41,7 +41,19 @@ class WorkspaceControllerTest {
             Map<String, Object> project = controller.createProject(Map.of("name", "Persistence test"));
             String projectId = project.get("id").toString();
             assertNull(project.get("archived_at"));
-            controller.registerArtifact(projectId, Map.of("logical_path", "model.json"));
+            String artifactHash = "a".repeat(64);
+            assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                    () -> controller.registerArtifact(projectId, Map.of(
+                            "logical_path", "model.json",
+                            "content_hash", "sha256:" + artifactHash,
+                            "storage_key", "projects/" + projectId + "/" + artifactHash,
+                            "byte_size", 25.5)));
+            controller.registerArtifact(projectId, Map.of(
+                    "logical_path", "model.json",
+                    "kind", "application/json",
+                    "content_hash", "sha256:" + artifactHash,
+                    "storage_key", "projects/" + projectId + "/" + artifactHash,
+                    "byte_size", 25));
             controller.publishSnapshot(projectId, Map.of("facts", List.of("synthetic")));
             controller.approve(projectId, Map.of("role", "reviewer", "actor", "reviewer-1"));
 
@@ -51,7 +63,10 @@ class WorkspaceControllerTest {
                     .findFirst().orElseThrow().get("name"));
             assertEquals(1, restartedController.artifacts(projectId).size());
             assertEquals(1, restartedController.snapshots(projectId).size());
+            assertEquals("{\"facts\":[\"synthetic\"]}",
+                    restartedController.snapshots(projectId).getFirst().get("snapshot_payload"));
             assertEquals(1L, restartedController.overview(projectId).get("artifact_count"));
+            assertNull(restartedController.overview(projectId).get("finding_count"));
             assertEquals(1L, new JdbcTemplate(database).queryForObject(
                     "SELECT COUNT(*) FROM approvals WHERE project_id = ?", Long.class, projectId));
         });
@@ -61,7 +76,17 @@ class WorkspaceControllerTest {
     void canonicalDigestIsDeterministicAndVersioned() {
         var first = WorkspaceController.sha256Canonical(Map.of("facts", "a", "rules", "r"));
         var second = WorkspaceController.sha256Canonical(Map.of("rules", "r", "facts", "a"));
-        assertTrue(first.startsWith("sha256:"));
+        assertEquals("sha256:8d21afa64516458e640ec6354918188d4e29b023474e14ccd0ed053d9e3f5f52",
+                first);
+        assertEquals(first, second);
+    }
+
+    @Test
+    void canonicalDigestSortsNestedObjectKeysAndEscapesJsonStrings() {
+        var first = WorkspaceController.sha256Canonical(Map.of(
+                "facts", Map.of("b", 2, "a", "line\nbreak")));
+        var second = WorkspaceController.sha256Canonical(Map.of(
+                "facts", Map.of("a", "line\nbreak", "b", 2)));
         assertEquals(first, second);
     }
 

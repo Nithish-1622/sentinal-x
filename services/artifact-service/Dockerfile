@@ -3,10 +3,12 @@ WORKDIR /build
 COPY Cargo.toml rust-toolchain.toml ./
 COPY services/rust/crates/contracts ./services/rust/crates/contracts
 COPY services/artifact-service ./services/artifact-service
-RUN cargo build --release -p artifact-service --locked=false
+RUN cargo build --release -p artifact-service --locked
 
 FROM debian:bookworm-slim
-RUN useradd -r -u 10003 sentinelx
+RUN useradd -r -u 10003 sentinelx \
+    && mkdir -p /var/lib/sentinelx/artifacts \
+    && chown -R sentinelx:sentinelx /var/lib/sentinelx
 USER 10003
 COPY --from=build /build/target/release/artifact-service /app/artifact-service
 EXPOSE 8083

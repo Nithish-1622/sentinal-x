@@ -1,6 +1,6 @@
 # Sentinel-X Implementation Status
 
-Last updated: 2026-12-31
+Last updated: 2027-01-01
 Branch: dev-nith
 
 ## Summary
@@ -9,12 +9,12 @@ Branch: dev-nith
 |---|---|---|
 | Repository governance | IN_PROGRESS | Branches, specifications and implementation documents |
 | Dependency inventory | IN_PROGRESS | Local tool inventory captured |
-| Workspace service | IN_PROGRESS | JDBC-backed project, artifact, snapshot and approval records; 5 controller tests |
+| Workspace service | IN_PROGRESS | JDBC-backed project/artifact/snapshot/approval records, stored canonical snapshot payloads and truthful UNKNOWN overview counts; 7 workspace tests |
 | Reasoning service | IN_PROGRESS | Deterministic demo findings, paths and what-if |
-| Artifact service | IN_PROGRESS | Rust extraction endpoint, SHA-256 hashing, JSON topology facts and unit tests |
+| Artifact service | IN_PROGRESS | 1 MB bounded raw JSON upload, exact-byte SHA-256, project-scoped immutable file store and extraction diagnostics; 9 tests |
 | AI service | VERIFIED | Offline fixture service and 2 pytest tests |
 | Validation service | IN_PROGRESS | Exact digest binding, dual-oracle variants and 5 Rust tests |
-| Frontend | IN_PROGRESS | React build, exact run digests and 1 component test |
+| Frontend | IN_PROGRESS | React upload → extraction → workspace registration → snapshot publish flow; 2 component tests |
 | Synthetic fixture dataset | IN_PROGRESS | Manifest and three demo variants |
 | Demo/Make automation | IN_PROGRESS | Make targets and PowerShell scripts |
 | CI/release verification | IN_PROGRESS | Workflow definition and release gates remain |
@@ -39,3 +39,6 @@ Branch: dev-nith
 - Clang is unavailable on this Windows host; Rust 1.101.0 is installed and verified.
 - Docker Compose could not start because the Docker Desktop Linux engine was unavailable.
 - Compose configuration validates; workspace service uses PostgreSQL in Compose and persistent H2 for standalone local runs. Independent database/role provisioning and live PostgreSQL integration remain unverified.
+- Artifact originals use the `artifact-data` Compose volume (or `data/artifacts/` for standalone runs); cleanup/retention policy and authenticated access are not implemented.
+- OIDC/RBAC, trusted project membership checks and production-grade internal service credentials remain unimplemented; Compose host ports are loopback-only.
+- Cross-language RFC 8785 compatibility for snapshot digests has not been established; the current Java serializer sorts JSON object keys and has deterministic local test vectors only.
