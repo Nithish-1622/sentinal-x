@@ -35,4 +35,6 @@ Branch: dev-nith
 
 - Exact OCI image digests and package/security scan results are not yet resolved.
 - Linux vcan native execution is unavailable until a suitable Linux runner/profile is available.
-- Rust and Clang toolchains are not installed on this Windows host.
+- Clang is unavailable on this Windows host; Rust 1.101.0 is installed and verified.
+- Docker Compose could not start because the Docker Desktop Linux engine was unavailable.
+- GitHub pull request creation is blocked until GitKraken/GitHub authentication is authorized.
