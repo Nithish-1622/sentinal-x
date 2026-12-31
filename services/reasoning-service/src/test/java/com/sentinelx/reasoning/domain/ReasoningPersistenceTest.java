@@ -40,6 +40,7 @@ class ReasoningPersistenceTest {
     @BeforeEach
     void clearPersistedResults() {
         jdbc.update("DELETE FROM reasoning_findings");
+        jdbc.update("DELETE FROM reasoning_obligations");
         jdbc.update("DELETE FROM attack_paths");
         jdbc.update("DELETE FROM assessments");
     }
@@ -58,10 +59,11 @@ class ReasoningPersistenceTest {
         assertTrue(storedAssessments.stream().anyMatch(item -> item.id().equals(result.id())));
         assertTrue(storedAssessments.stream().anyMatch(item -> item.id().equals(repeatedResult.id())));
         assertEquals(result.findings().getFirst().id(), repeatedResult.findings().getFirst().id());
+        assertEquals(2, repository.obligations("project-1").size());
         assertEquals(2, repository.findings("project-1").size());
         assertEquals(2, repository.paths("project-1").size());
         assertEquals("snapshot-1", result.snapshotId());
-        var evidence = repository.paths("project-1").getFirst().get("evidence");
+        var evidence = repository.paths("project-1").getFirst().path("evidence");
         assertEquals(5, evidence.size());
         assertEquals("$.connections[0]", evidence.get(4).asText());
     }

@@ -21,15 +21,17 @@ class ReasoningControllerTest {
     @Test
     void doesNotInventFindingsForUnassessedProjects() {
         when(repository.findings("project-1")).thenReturn(List.of());
+        when(repository.obligations("project-1")).thenReturn(List.of());
 
         assertEquals(List.of(), controller.findings("project-1"));
+        assertEquals(List.of(), controller.obligations("project-1"));
     }
 
     @Test
     void assessmentUsesTheWorkspaceSnapshotSelectedByTheCaller() {
         var result = new DeterministicAssuranceEngine.Result(
                 "assessment-1", "project-1", "snapshot-1", digest(), "1.0",
-                List.of(), List.of(), List.of(), List.of(), List.of(), true);
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), true);
         when(assessmentService.assess("project-1", "snapshot-1")).thenReturn(result);
 
         assertEquals(result, controller.assess("project-1",

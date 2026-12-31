@@ -56,6 +56,14 @@ describe("Sentinel-X Studio", () => {
             evidence: ["$.connections[0]"],
             missing_evidence: ["authorization_enforced"],
           }],
+          obligations: [{
+            id: "obligation-1",
+            intended_property: "Protected diagnostic operations require authorization",
+            adversarial_oracle: "unauthorized request rejected",
+            benign_oracle: "authorized request succeeds",
+            status: "pending_review",
+            evidence: ["$.connections[0]"],
+          }],
           paths: [{
             id: "path-1",
             goal: "External access to diagnostic operations",

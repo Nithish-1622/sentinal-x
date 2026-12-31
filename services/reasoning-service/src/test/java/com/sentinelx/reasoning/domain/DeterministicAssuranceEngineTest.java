@@ -22,6 +22,10 @@ class DeterministicAssuranceEngineTest {
         assertEquals(1, result.findings().size());
         assertEquals("potential_threat", result.findings().getFirst().classification());
         assertEquals("UNKNOWN", result.findings().getFirst().riskState());
+        assertEquals(1, result.obligations().size());
+        assertEquals("pending_review", result.obligations().getFirst().status());
+        assertEquals("unauthorized request rejected", result.obligations().getFirst().adversarialOracle());
+        assertEquals("authorized request succeeds", result.obligations().getFirst().benignOracle());
         assertTrue(result.findings().getFirst().evidence().contains("$.connections[0]"));
         assertTrue(result.searchComplete());
     }
@@ -33,6 +37,7 @@ class DeterministicAssuranceEngineTest {
         assertEquals("blocked", result.paths().getFirst().status());
         assertEquals("SATISFIED", result.paths().getFirst().prerequisites().getLast().state());
         assertTrue(result.findings().isEmpty());
+        assertTrue(result.obligations().isEmpty());
     }
 
     @Test

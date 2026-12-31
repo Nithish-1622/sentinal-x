@@ -96,6 +96,7 @@ public final class DeterministicAssuranceEngine {
 
         List<PathResult> paths = new ArrayList<>();
         List<Finding> findings = new ArrayList<>();
+        List<Obligation> obligations = new ArrayList<>();
         List<Derivation> derivations = new ArrayList<>();
         for (Route route : routes) {
             String target = route.nodes().getLast();
@@ -139,6 +140,14 @@ public final class DeterministicAssuranceEngine {
                         List.of("Static or dynamic implementation evidence for authorization_enforced"),
                         List.of(RULE_ID),
                         "low"));
+                obligations.add(new Obligation(
+                        "OB-" + shortDigest(snapshotDigest + "|" + findingId),
+                        findingId,
+                        "Protected diagnostic operations require authorization",
+                        "unauthorized request rejected",
+                        "authorized request succeeds",
+                        "pending_review",
+                        evidence));
             }
         }
 
@@ -163,6 +172,7 @@ public final class DeterministicAssuranceEngine {
                 RULE_VERSION,
                 paths,
                 findings,
+                obligations,
                 derivations,
                 diagnostics.stream().distinct().sorted().toList(),
                 coverageFlags,
@@ -312,6 +322,14 @@ public final class DeterministicAssuranceEngine {
             List<String> missingEvidence,
             List<String> ruleIds,
             String confidence) { }
+    public record Obligation(
+            String id,
+            String findingId,
+            String intendedProperty,
+            String adversarialOracle,
+            String benignOracle,
+            String status,
+            List<String> evidence) { }
     public record Derivation(
             String ruleId,
             String ruleVersion,
@@ -327,6 +345,7 @@ public final class DeterministicAssuranceEngine {
             String ruleSetVersion,
             List<PathResult> paths,
             List<Finding> findings,
+            List<Obligation> obligations,
             List<Derivation> derivations,
             List<String> diagnostics,
             List<String> coverageFlags,

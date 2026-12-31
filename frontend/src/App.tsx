@@ -66,6 +66,14 @@ type AssessmentResult = {
     evidence: string[];
     missing_evidence: string[];
   }>;
+  obligations: Array<{
+    id: string;
+    intended_property: string;
+    adversarial_oracle: string;
+    benign_oracle: string;
+    status: string;
+    evidence: string[];
+  }>;
   paths: Array<{
     id: string;
     goal: string;
@@ -216,6 +224,16 @@ export default function App() {
                   <p>{finding.classification} — {finding.disposition}; risk {finding.risk_state}</p>
                   <p>Evidence: {finding.evidence.join(", ") || "none"}</p>
                   <p>Missing evidence: {finding.missing_evidence.join(", ") || "none"}</p>
+                </article>
+              ))}
+              <h5>Derived validation obligations</h5>
+              {!assessment.obligations.length && <p>No validation obligations were derived.</p>}
+              {assessment.obligations.map((obligation) => (
+                <article key={obligation.id}>
+                  <p>{obligation.intended_property} ({obligation.status})</p>
+                  <p><strong>Adversarial:</strong> {obligation.adversarial_oracle}</p>
+                  <p><strong>Benign:</strong> {obligation.benign_oracle}</p>
+                  <p>Source evidence: {obligation.evidence.join(", ") || "none"}</p>
                 </article>
               ))}
               <h5>Attack paths</h5>

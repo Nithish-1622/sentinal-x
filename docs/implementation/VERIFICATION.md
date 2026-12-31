@@ -6,7 +6,7 @@
 | G2 Contracts | IN_PROGRESS | `powershell -NoProfile -File scripts/test.ps1` | 42 distinct tests passed: Java 19, Rust 18, Python 2, frontend 3; frontend production build passed |
 | G3 Evidence | IN_PROGRESS | `mvn -f services/reasoning-service/pom.xml test` | Assessment input is fetched from the workspace snapshot API, digest checked, provenance locators retained, and results persisted; no authorization assumption is promoted to implementation evidence |
 | G4 Ingestion | IN_PROGRESS | `cargo test --workspace --locked` | JSON hash, malformed input and topology fact tests |
-| G5 Reasoning | IN_PROGRESS | `mvn -f services/reasoning-service/pom.xml test` | 12 reasoning tests passed, including three-valued logic, static-vs-declared fact handling, bounded routes and H2 persistence; live cross-service/PostgreSQL test remains blocked by Docker |
+| G5 Reasoning | IN_PROGRESS | `mvn -f services/reasoning-service/pom.xml test` | 12 reasoning tests cover three-valued logic, static-vs-declared facts, bounded routes, pending-review obligation persistence and H2 storage; live cross-service/PostgreSQL test remains blocked by Docker |
 | G6 Validation | IN_PROGRESS | `cargo test --workspace --locked` | Allowlisted fixture policies, both dual oracles, reproducible trace/run ID, malformed-digest and unsupported-fixture errors; approval reference deliberately reported `not_verified` |
 | G7 Mitigation | NOT_STARTED | | |
 | G8 Change impact | NOT_STARTED | | |

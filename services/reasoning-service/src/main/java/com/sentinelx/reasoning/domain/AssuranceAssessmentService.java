@@ -62,7 +62,7 @@ public class AssuranceAssessmentService {
             throw new ResponseStatusException(HttpStatus.BAD_GATEWAY,
                     "Workspace snapshot payload must be a JSON object");
         }
-        JsonNode factsNode = payload.get("facts");
+        JsonNode factsNode = payload.path("facts");
         if (factsNode == null || !factsNode.isArray()) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                     "Snapshot must contain a facts array");

@@ -39,6 +39,15 @@ public class ReasoningRepository {
                     finding.id(), result.id(), result.projectId(), result.snapshotId(),
                     writeJson(finding), createdAt);
         }
+        for (var obligation : result.obligations()) {
+            jdbc.update("""
+                    INSERT INTO reasoning_obligations (id, assessment_id, project_id, snapshot_id,
+                                                       payload_json, created_at)
+                    VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    obligation.id(), result.id(), result.projectId(), result.snapshotId(),
+                    writeJson(obligation), createdAt);
+        }
         for (var path : result.paths()) {
             jdbc.update("""
                     INSERT INTO attack_paths (id, assessment_id, project_id, snapshot_id,
@@ -70,6 +79,10 @@ public class ReasoningRepository {
 
     public List<JsonNode> paths(String projectId) {
         return payloads("attack_paths", projectId);
+    }
+
+    public List<JsonNode> obligations(String projectId) {
+        return payloads("reasoning_obligations", projectId);
     }
 
     private List<JsonNode> payloads(String table, String projectId) {

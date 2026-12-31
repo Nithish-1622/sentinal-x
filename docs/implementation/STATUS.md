@@ -10,11 +10,11 @@ Branch: dev-nith
 | Repository governance | IN_PROGRESS | Branches, specifications and implementation documents |
 | Dependency inventory | IN_PROGRESS | Local tool inventory captured |
 | Workspace service | IN_PROGRESS | JDBC-backed project/artifact/snapshot/approval records, stored canonical payloads, project-scoped snapshot retrieval and truthful UNKNOWN overview counts; 7 tests |
-| Reasoning service | IN_PROGRESS | Deterministic bounded paths/findings derived from digest-checked published snapshots, JDBC persistence, explicit UNKNOWN authorization; 12 tests |
+| Reasoning service | IN_PROGRESS | Deterministic bounded paths, candidate findings and pending-review obligations derived from digest-checked snapshots; service-owned JDBC persistence and explicit UNKNOWN authorization; 12 tests |
 | Artifact service | IN_PROGRESS | 1 MB bounded raw JSON upload, exact-byte SHA-256, project-scoped immutable file store and extraction diagnostics; 10 tests |
 | AI service | VERIFIED | Offline fixture service and 2 pytest tests |
 | Validation service | IN_PROGRESS | Allowlisted deterministic dual-oracle state-machine fixtures, reproducible run IDs and traces; approval references explicitly remain unverified; 8 Rust tests across service and simulator |
-| Frontend | IN_PROGRESS | React upload → extraction → workspace registration → snapshot publish → reasoning assessment flow; 2 component tests |
+| Frontend | IN_PROGRESS | React upload → extraction → workspace registration → snapshot publish → reasoning assessment/obligation flow; 3 component tests |
 | Synthetic fixture dataset | IN_PROGRESS | Three named policies (missing authorization, block all, corrected) with two bounded synthetic operations; no CAN/UDS frame generation |
 | Demo/Make automation | IN_PROGRESS | Make targets and PowerShell scripts |
 | CI/release verification | IN_PROGRESS | Workflow definition and release gates remain |

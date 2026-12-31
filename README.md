@@ -40,6 +40,8 @@ snapshot, derives bounded deterministic paths/findings from static topology
 facts, retains UNKNOWN authorization unless implementation evidence exists,
 and persists the result in its own database. These are model-based candidate
 findings, not validated vulnerabilities or vehicle observations.
+Candidate paths also produce pending-review dual-oracle obligations; no
+reviewer identity or approval is inferred by the demo.
 The validation service runs an in-process dual-oracle state machine against
 three named synthetic fixtures and returns a deterministic trace. It emits no
 CAN/UDS traffic; reviewer approval is explicitly marked unverified in this
