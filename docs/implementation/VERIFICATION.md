@@ -7,7 +7,7 @@
 | G3 Evidence | IN_PROGRESS | reasoning demo endpoint | UNKNOWN evidence state retained and exposed |
 | G4 Ingestion | IN_PROGRESS | `cargo test --workspace --locked` | JSON hash, malformed input and topology fact tests |
 | G5 Reasoning | NOT_STARTED | | |
-| G6 Validation | NOT_STARTED | | |
+| G6 Validation | IN_PROGRESS | `cargo test --workspace --locked` | SHA-256 binding, missing approval, corrected/block-all/missing-authorization variants |
 | G7 Mitigation | NOT_STARTED | | |
 | G8 Change impact | NOT_STARTED | | |
 | G9 Distribution | NOT_STARTED | | |

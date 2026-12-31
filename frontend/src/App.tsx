@@ -30,8 +30,10 @@ export default function App() {
     setError("");
     try {
       const run = await postJson<RunResult>("/api/validation/test-runs", {
-        plan_digest: "sha256:test-uds-001",
-        approval_digest: "sha256:reviewed-approval",
+        plan_digest: "sha256:" + "1".repeat(64),
+        approval_digest: "sha256:" + "2".repeat(64),
+        snapshot_digest: "sha256:" + "3".repeat(64),
+        environment_digest: "sha256:" + "4".repeat(64),
         fixture_variant: variant,
       });
       setResult(run);

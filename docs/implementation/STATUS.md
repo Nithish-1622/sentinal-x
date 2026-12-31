@@ -13,8 +13,8 @@ Branch: dev-nith
 | Reasoning service | IN_PROGRESS | Deterministic demo findings, paths and what-if |
 | Artifact service | IN_PROGRESS | Rust extraction endpoint, SHA-256 hashing, JSON topology facts and unit tests |
 | AI service | VERIFIED | Offline fixture service and 2 pytest tests |
-| Validation service | IN_PROGRESS | Logical dual-oracle variants and 4 Rust tests |
-| Frontend | IN_PROGRESS | React build and 1 component test |
+| Validation service | IN_PROGRESS | Exact digest binding, dual-oracle variants and 5 Rust tests |
+| Frontend | IN_PROGRESS | React build, exact run digests and 1 component test |
 | Synthetic fixture dataset | IN_PROGRESS | Manifest and three demo variants |
 | Demo/Make automation | IN_PROGRESS | Make targets and PowerShell scripts |
 | CI/release verification | IN_PROGRESS | Workflow definition and release gates remain |

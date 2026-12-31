@@ -6,6 +6,8 @@ use std::net::SocketAddr;
 struct RunRequest {
     plan_digest: String,
     approval_digest: String,
+    snapshot_digest: String,
+    environment_digest: String,
     fixture_variant: String,
 }
 
@@ -20,7 +22,11 @@ struct RunResult {
 }
 
 async fn run(Json(req): Json<RunRequest>) -> Json<RunResult> {
-    if req.plan_digest.is_empty() || req.approval_digest.is_empty() {
+    if !valid_sha256(&req.plan_digest)
+        || !valid_sha256(&req.approval_digest)
+        || !valid_sha256(&req.snapshot_digest)
+        || !valid_sha256(&req.environment_digest)
+    {
         return Json(RunResult {
             run_id: uuid::Uuid::new_v4().to_string(),
             status: "failed".to_string(),
@@ -40,6 +46,13 @@ async fn run(Json(req): Json<RunRequest>) -> Json<RunResult> {
         overall: overall.to_string(),
         environment_profile: "logical-v1".to_string(),
     })
+}
+
+fn valid_sha256(value: &str) -> bool {
+    let Some(hex) = value.strip_prefix("sha256:") else {
+        return false;
+    };
+    hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
 fn evaluate_variant(variant: &str) -> (&'static str, &'static str, &'static str) {
@@ -67,7 +80,7 @@ async fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::evaluate_variant;
+    use super::{evaluate_variant, valid_sha256};
 
     #[test]
     fn corrected_fixture_passes_both_oracles() {
@@ -90,5 +103,12 @@ mod tests {
             ("INCONCLUSIVE", "INCONCLUSIVE", "INCONCLUSIVE"),
             evaluate_variant("unknown")
         );
+    }
+
+    #[test]
+    fn requires_lower_or_uppercase_hex_sha256_binding() {
+        assert!(valid_sha256("sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
+        assert!(!valid_sha256("sha256:abc"));
+        assert!(!valid_sha256("0123456789abcdef"));
     }
 }

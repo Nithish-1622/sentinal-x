@@ -15,8 +15,8 @@ Statuses: NOT_STARTED / IN_PROGRESS / VERIFIED / BLOCKED.
 | SX-009 Finding and risk workbench | NOT_STARTED | |
 | SX-010 Attack path explorer | NOT_STARTED | |
 | SX-011 Security obligations | NOT_STARTED | |
-| SX-012 Adaptive test generation | NOT_STARTED | |
-| SX-013 Virtual laboratory | NOT_STARTED | |
+| SX-012 Adaptive test generation | IN_PROGRESS | Typed dual-oracle frontend plan binding and fixture variants |
+| SX-013 Virtual laboratory | IN_PROGRESS | Approved digest validation, logical run execution and three outcome variants |
 | SX-014 Mitigation studio | NOT_STARTED | |
 | SX-015 Redesigned deliverables | NOT_STARTED | |
 | SX-016 Incremental re-assurance | NOT_STARTED | |
