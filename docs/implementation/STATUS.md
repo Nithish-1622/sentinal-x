@@ -18,6 +18,7 @@ Branch: dev-nith
 | Synthetic fixture dataset | IN_PROGRESS | Manifest and three demo variants |
 | Demo/Make automation | IN_PROGRESS | Make targets and PowerShell scripts |
 | CI/release verification | IN_PROGRESS | Workflow definition and release gates remain |
+| CI failure follow-up | IN_PROGRESS | Python import-path fix passes local locked sync and CI pytest commands; remote rerun pending |
 
 ## Environment inventory
 

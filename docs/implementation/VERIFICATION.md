@@ -14,3 +14,10 @@
 | G10 UI | NOT_STARTED | | |
 | G11 Research | NOT_STARTED | | |
 | G12 Security | NOT_STARTED | | |
+
+## CI failure follow-up
+
+- PR #1 Python job failed during collection with `ModuleNotFoundError: No module named 'sentinelx_ai'`.
+- Root cause: pytest was invoked from `services/ai-service` without the source-layout import path.
+- Fix: configure pytest `pythonpath = ["src"]` in the project configuration.
+- Local reproduction of CI commands: `uv sync --locked` followed by `uv run pytest -q` — 2 passed.
