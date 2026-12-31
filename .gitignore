@@ -1,0 +1,15 @@
+.gradle/
+target/
+build/
+dist/
+node_modules/
+.venv/
+__pycache__/
+*.pyc
+.env
+.env.local
+.DS_Store
+*.log
+*.tsbuildinfo
+Cargo.lock
+!Cargo.lock
