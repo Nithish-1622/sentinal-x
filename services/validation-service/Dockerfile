@@ -8,7 +8,9 @@ COPY simulator ./simulator
 RUN cargo build --release -p validation-service --locked
 
 FROM debian:bookworm-slim
-RUN useradd -r -u 10004 sentinelx
+RUN useradd -r -u 10004 sentinelx \
+    && mkdir -p /var/lib/sentinelx/validation \
+    && chown -R sentinelx:sentinelx /var/lib/sentinelx
 USER 10004
 COPY --from=build /build/target/release/validation-service /app/validation-service
 EXPOSE 8084

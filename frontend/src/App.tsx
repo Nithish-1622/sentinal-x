@@ -161,7 +161,7 @@ export default function App() {
     setBusy(true);
     setError("");
     try {
-      const run = await postJson<RunResult>("/api/validation/test-runs", {
+      const run = await postJson<RunResult>("/api/validation/projects/demo-project/test-runs", {
         plan_digest: "sha256:" + "1".repeat(64),
         approval_digest: "sha256:" + "2".repeat(64),
         snapshot_digest: "sha256:" + "3".repeat(64),

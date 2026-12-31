@@ -67,6 +67,9 @@ services:
       context: .
       dockerfile: services/validation-service/Dockerfile
     ports: ["127.0.0.1:8084:8084"]
+    environment:
+      VALIDATION_STORE_PATH: /var/lib/sentinelx/validation/runs.jsonl
+    volumes: ["validation-data:/var/lib/sentinelx/validation"]
 
   ai-service:
     build: ./services/ai-service
@@ -82,3 +85,4 @@ services:
 volumes:
   postgres-data:
   artifact-data:
+  validation-data:

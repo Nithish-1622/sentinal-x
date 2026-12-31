@@ -3,7 +3,12 @@ info:
   title: Sentinel-X Validation API
   version: 1.0.0
 paths:
-  /api/v1/test-runs:
+  /api/v1/projects/{projectId}/test-runs:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string, maxLength: 64, pattern: "^[A-Za-z0-9-]+$" }
     post:
       operationId: runSyntheticDualOracleFixture
       description: Executes only a named in-process synthetic state-machine fixture; it does not send CAN/UDS traffic.
@@ -24,37 +29,95 @@ paths:
                   enum: [missing_authorization, block_all, corrected]
       responses:
         "200":
-          description: Deterministic dual-oracle fixture outcome and bounded synthetic trace.
+          description: Deterministic dual-oracle fixture outcome persisted in the append-only run ledger.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TestRun" }
+        "400": { description: Project ID or a binding digest is malformed }
+        "409": { description: Run ID conflicts with different stored evidence }
+        "422": { description: The requested fixture is not allowlisted }
+        "500": { description: The result could not be serialized }
+        "503": { description: The validation result ledger is unavailable }
+        "507": { description: The validation result ledger reached its configured limit }
+    get:
+      operationId: listSyntheticTestRuns
+      responses:
+        "200":
+          description: Persisted test runs scoped to this project
           content:
             application/json:
               schema:
-                type: object
-                required: [run_id, status, approval_verification, execution_kind, trace]
-                properties:
-                  run_id: { type: string }
-                  status: { type: string, const: completed }
-                  approval_verification: { type: string, const: not_verified }
-                  execution_kind: { type: string, const: synthetic_state_machine }
-                  adversarial_oracle: { type: string, enum: [PASS, FAIL] }
-                  benign_oracle: { type: string, enum: [PASS, FAIL] }
-                  overall: { type: string, enum: [PASS, FAIL] }
-                  trace:
-                    type: array
-                    maxItems: 2
-                    items:
-                      type: object
-                      required: [sequence, case_id, policy, decision]
-                      properties:
-                        sequence: { type: integer, minimum: 1, maximum: 2 }
-                        case_id:
-                          type: string
-                          enum: [unauthorized_protected_operation, authorized_protected_operation]
-                        policy: { type: string }
-                        decision: { type: string, enum: [ACCEPTED, REJECTED] }
-        "400": { description: A binding digest is malformed }
-        "422": { description: The requested fixture is not allowlisted }
+                type: array
+                items: { $ref: "#/components/schemas/TestRun" }
+        "400": { description: Project ID is malformed }
+  /api/v1/projects/{projectId}/test-runs/{runId}:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string, maxLength: 64, pattern: "^[A-Za-z0-9-]+$" }
+      - name: runId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getSyntheticTestRun
+      responses:
+        "200":
+          description: Persisted synthetic test run scoped to this project
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TestRun" }
+        "400": { description: Project ID is malformed }
+        "404": { description: Run not found in this project }
   /health/live:
     get:
       operationId: validationHealth
       responses:
         "200": { description: Service and synthetic execution profile status }
+components:
+  schemas:
+    TestRun:
+      type: object
+      required:
+        - run_id
+        - project_id
+        - status
+        - plan_digest
+        - approval_digest
+        - approval_verification
+        - snapshot_digest
+        - environment_digest
+        - adversarial_oracle
+        - benign_oracle
+        - overall
+        - environment_profile
+        - execution_kind
+        - trace
+      properties:
+        run_id: { type: string }
+        project_id: { type: string }
+        status: { type: string, const: completed }
+        plan_digest: { type: string, pattern: "^sha256:[A-Fa-f0-9]{64}$" }
+        approval_digest: { type: string, pattern: "^sha256:[A-Fa-f0-9]{64}$" }
+        approval_verification: { type: string, const: not_verified }
+        snapshot_digest: { type: string, pattern: "^sha256:[A-Fa-f0-9]{64}$" }
+        environment_digest: { type: string, pattern: "^sha256:[A-Fa-f0-9]{64}$" }
+        adversarial_oracle: { type: string, enum: [PASS, FAIL] }
+        benign_oracle: { type: string, enum: [PASS, FAIL] }
+        overall: { type: string, enum: [PASS, FAIL] }
+        environment_profile: { type: string, const: logical-v1 }
+        execution_kind: { type: string, const: synthetic_state_machine }
+        trace:
+          type: array
+          maxItems: 2
+          items:
+            type: object
+            required: [sequence, case_id, policy, decision]
+            properties:
+              sequence: { type: integer, minimum: 1, maximum: 2 }
+              case_id:
+                type: string
+                enum: [unauthorized_protected_operation, authorized_protected_operation]
+              policy: { type: string }
+              decision: { type: string, enum: [ACCEPTED, REJECTED] }

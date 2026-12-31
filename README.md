@@ -44,8 +44,9 @@ Candidate paths also produce pending-review dual-oracle obligations; no
 reviewer identity or approval is inferred by the demo.
 The validation service runs an in-process dual-oracle state machine against
 three named synthetic fixtures and returns a deterministic trace. It emits no
-CAN/UDS traffic; reviewer approval is explicitly marked unverified in this
-local demo.
+CAN/UDS traffic; results are stored in the validation service's append-only
+local ledger/Compose volume. Reviewer approval is explicitly marked unverified
+in this local demo.
 Only the documented JSON topology subset is extracted; other import formats
 remain unsupported.
 

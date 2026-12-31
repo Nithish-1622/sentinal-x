@@ -1,13 +1,22 @@
+mod ledger;
+
 use axum::{
     Json, Router,
+    extract::{Path, State},
     http::StatusCode,
     routing::{get, post},
 };
+use ledger::{LedgerError, RunLedger};
 use sentinelx_contracts::ProblemDetails;
 use sentinelx_simulator::{FixtureVariant, SimulationTraceStep, simulate};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use std::net::SocketAddr;
+use std::{net::SocketAddr, path::PathBuf};
+
+#[derive(Clone)]
+struct AppState {
+    ledger: RunLedger,
+}
 
 #[derive(Clone, Deserialize)]
 struct RunRequest {
@@ -18,9 +27,10 @@ struct RunRequest {
     fixture_variant: String,
 }
 
-#[derive(Clone, Debug, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 struct RunResult {
     run_id: String,
+    project_id: String,
     status: String,
     plan_digest: String,
     approval_digest: String,
@@ -36,12 +46,34 @@ struct RunResult {
 }
 
 async fn run(
-    Json(req): Json<RunRequest>,
+    State(state): State<AppState>,
+    Path(project_id): Path<String>,
+    Json(request): Json<RunRequest>,
 ) -> Result<Json<RunResult>, (StatusCode, Json<ProblemDetails>)> {
-    if !valid_sha256(&req.plan_digest)
-        || !valid_sha256(&req.approval_digest)
-        || !valid_sha256(&req.snapshot_digest)
-        || !valid_sha256(&req.environment_digest)
+    let result = build_run_result(&project_id, request)?;
+    let persisted = state
+        .ledger
+        .record(result)
+        .await
+        .map_err(ledger_error_response)?;
+    Ok(Json(persisted))
+}
+
+fn build_run_result(
+    project_id: &str,
+    request: RunRequest,
+) -> Result<RunResult, (StatusCode, Json<ProblemDetails>)> {
+    if !valid_project_id(project_id) {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_PROJECT_ID",
+            "Project ID must contain only ASCII letters, digits, or hyphens",
+        ));
+    }
+    if !valid_sha256(&request.plan_digest)
+        || !valid_sha256(&request.approval_digest)
+        || !valid_sha256(&request.snapshot_digest)
+        || !valid_sha256(&request.environment_digest)
     {
         return Err(api_error(
             StatusCode::BAD_REQUEST,
@@ -50,7 +82,7 @@ async fn run(
         ));
     }
 
-    let variant = FixtureVariant::parse(&req.fixture_variant).ok_or_else(|| {
+    let variant = FixtureVariant::parse(&request.fixture_variant).ok_or_else(|| {
         api_error(
             StatusCode::UNPROCESSABLE_ENTITY,
             "UNSUPPORTED_FIXTURE",
@@ -59,33 +91,74 @@ async fn run(
     })?;
     let result = simulate(variant);
     let binding = format!(
-        "{}|{}|{}|{}|{}",
-        req.plan_digest,
-        req.approval_digest,
-        req.snapshot_digest,
-        req.environment_digest,
-        req.fixture_variant
+        "{}|{}|{}|{}|{}|{}",
+        project_id,
+        request.plan_digest,
+        request.approval_digest,
+        request.snapshot_digest,
+        request.environment_digest,
+        request.fixture_variant
     );
     let run_id = format!(
         "RUN-{}",
         &hex::encode(Sha256::digest(binding.as_bytes()))[..24]
     );
 
-    Ok(Json(RunResult {
+    Ok(RunResult {
         run_id,
+        project_id: project_id.to_string(),
         status: "completed".to_string(),
-        plan_digest: req.plan_digest,
-        approval_digest: req.approval_digest,
+        plan_digest: request.plan_digest,
+        approval_digest: request.approval_digest,
         approval_verification: "not_verified".to_string(),
-        snapshot_digest: req.snapshot_digest,
-        environment_digest: req.environment_digest,
+        snapshot_digest: request.snapshot_digest,
+        environment_digest: request.environment_digest,
         adversarial_oracle: verdict(result.adversarial_oracle),
         benign_oracle: verdict(result.benign_oracle),
         overall: verdict(result.overall),
         environment_profile: "logical-v1".to_string(),
         execution_kind: "synthetic_state_machine".to_string(),
         trace: result.trace,
-    }))
+    })
+}
+
+async fn list_runs(
+    State(state): State<AppState>,
+    Path(project_id): Path<String>,
+) -> Result<Json<Vec<RunResult>>, (StatusCode, Json<ProblemDetails>)> {
+    if !valid_project_id(&project_id) {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_PROJECT_ID",
+            "Project ID must contain only ASCII letters, digits, or hyphens",
+        ));
+    }
+    Ok(Json(state.ledger.list(&project_id).await))
+}
+
+async fn get_run(
+    State(state): State<AppState>,
+    Path((project_id, run_id)): Path<(String, String)>,
+) -> Result<Json<RunResult>, (StatusCode, Json<ProblemDetails>)> {
+    if !valid_project_id(&project_id) {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_PROJECT_ID",
+            "Project ID must contain only ASCII letters, digits, or hyphens",
+        ));
+    }
+    state
+        .ledger
+        .get(&project_id, &run_id)
+        .await
+        .map(Json)
+        .ok_or_else(|| {
+            api_error(
+                StatusCode::NOT_FOUND,
+                "RUN_NOT_FOUND",
+                "Test run was not found",
+            )
+        })
 }
 
 fn verdict(value: sentinelx_simulator::OracleVerdict) -> String {
@@ -96,11 +169,63 @@ fn verdict(value: sentinelx_simulator::OracleVerdict) -> String {
     .to_string()
 }
 
+fn valid_project_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
 fn valid_sha256(value: &str) -> bool {
     let Some(hex) = value.strip_prefix("sha256:") else {
         return false;
     };
     hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn ledger_error_response(error: LedgerError) -> (StatusCode, Json<ProblemDetails>) {
+    match error {
+        LedgerError::Conflict => api_error(
+            StatusCode::CONFLICT,
+            "RUN_ID_CONFLICT",
+            "Run identifier is already bound to different validation evidence",
+        ),
+        LedgerError::Full => api_error(
+            StatusCode::INSUFFICIENT_STORAGE,
+            "VALIDATION_STORE_FULL",
+            "Validation result store reached its configured safety limit",
+        ),
+        LedgerError::InvalidData(detail) => {
+            tracing::error!(%detail, "Validation result store contains invalid data");
+            api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "VALIDATION_STORE_INVALID",
+                "Validation result store is unavailable",
+            )
+        }
+        LedgerError::Io(error) => {
+            tracing::error!(%error, "Validation result could not be persisted");
+            api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "VALIDATION_STORE_UNAVAILABLE",
+                "Validation result could not be persisted",
+            )
+        }
+        LedgerError::Serialization(error) => {
+            tracing::error!(%error, "Validation result could not be serialized");
+            api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "VALIDATION_SERIALIZATION_FAILED",
+                "Validation result could not be serialized",
+            )
+        }
+        LedgerError::WriteFailed => api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "VALIDATION_STORE_UNAVAILABLE",
+            "Validation result store is unavailable after a write failure",
+        ),
+    }
 }
 
 fn api_error(status: StatusCode, code: &str, detail: &str) -> (StatusCode, Json<ProblemDetails>) {
@@ -120,26 +245,44 @@ async fn health() -> Json<serde_json::Value> {
         "status": "live",
         "profile": "logical-v1",
         "execution_kind": "synthetic_state_machine",
-        "native_vcan": "not_available_on_windows"
+        "native_vcan": "not_implemented"
     }))
 }
 
 #[tokio::main]
-async fn main() {
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt().init();
+    let ledger_path = std::env::var_os("VALIDATION_STORE_PATH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("data/validation/runs.jsonl"));
+    let state = AppState {
+        ledger: RunLedger::open(ledger_path)
+            .await
+            .map_err(std::io::Error::other)?,
+    };
     let app = Router::new()
-        .route("/api/v1/test-runs", post(run))
-        .route("/health/live", get(health));
+        .route(
+            "/api/v1/projects/{project_id}/test-runs",
+            post(run).get(list_runs),
+        )
+        .route(
+            "/api/v1/projects/{project_id}/test-runs/{run_id}",
+            get(get_run),
+        )
+        .route("/health/live", get(health))
+        .with_state(state);
     let addr = SocketAddr::from(([0, 0, 0, 0], 8084));
-    axum::serve(tokio::net::TcpListener::bind(addr).await.unwrap(), app)
-        .await
-        .unwrap();
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    axum::serve(listener, app).await?;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{RunRequest, run, valid_sha256};
-    use axum::{Json, http::StatusCode};
+    use super::{AppState, RunRequest, build_run_result, get_run, list_runs, run, valid_sha256};
+    use crate::ledger::RunLedger;
+    use axum::http::StatusCode;
+    use axum::{Json, extract::Path};
 
     fn request(variant: &str) -> RunRequest {
         RunRequest {
@@ -164,35 +307,104 @@ mod tests {
         assert!(!valid_sha256("0123456789abcdef"));
     }
 
-    #[tokio::test]
-    async fn rejects_invalid_digests_with_a_problem_response() {
+    #[test]
+    fn rejects_invalid_digests_with_a_problem_response() {
         let mut req = request("corrected");
         req.approval_digest = "not-a-digest".to_string();
 
-        let error = run(Json(req)).await.unwrap_err();
+        let error = build_run_result("project-1", req).unwrap_err();
 
         assert_eq!(StatusCode::BAD_REQUEST, error.0);
         assert_eq!("INVALID_DIGEST", error.1.0.code);
     }
 
-    #[tokio::test]
-    async fn rejects_variants_outside_the_synthetic_allowlist() {
-        let error = run(Json(request("arbitrary_payload"))).await.unwrap_err();
+    #[test]
+    fn rejects_variants_outside_the_synthetic_allowlist() {
+        let error = build_run_result("project-1", request("arbitrary_payload")).unwrap_err();
 
         assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, error.0);
         assert_eq!("UNSUPPORTED_FIXTURE", error.1.0.code);
     }
 
-    #[tokio::test]
-    async fn run_is_reproducible_and_discloses_unverified_approval_reference() {
-        let first = run(Json(request("corrected"))).await.unwrap().0;
-        let second = run(Json(request("corrected"))).await.unwrap().0;
+    #[test]
+    fn run_is_reproducible_and_discloses_unverified_approval_reference() {
+        let first = build_run_result("project-1", request("corrected")).unwrap();
+        let second = build_run_result("project-1", request("corrected")).unwrap();
 
-        assert_eq!(first.run_id, second.run_id);
+        assert_eq!(first, second);
         assert_eq!("PASS", first.overall);
         assert_eq!("not_verified", first.approval_verification);
         assert_eq!("synthetic_state_machine", first.execution_kind);
         assert_eq!(2, first.trace.len());
         assert_eq!("unauthorized_protected_operation", first.trace[0].case_id);
+    }
+
+    #[test]
+    fn run_id_is_project_scoped_and_project_ids_are_bounded() {
+        let first = build_run_result("project-1", request("corrected")).unwrap();
+        let other_project = build_run_result("project-2", request("corrected")).unwrap();
+
+        assert_ne!(first.run_id, other_project.run_id);
+        assert_eq!(
+            StatusCode::BAD_REQUEST,
+            build_run_result("bad/project", request("corrected"))
+                .unwrap_err()
+                .0
+        );
+    }
+
+    #[tokio::test]
+    async fn project_scoped_handlers_persist_list_and_retrieve_runs() {
+        let directory = std::env::temp_dir().join(format!(
+            "sentinelx-validation-handlers-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let path = directory.join("runs.jsonl");
+        let ledger = RunLedger::open(&path).await.unwrap();
+        let created = run(
+            axum::extract::State(AppState {
+                ledger: ledger.clone(),
+            }),
+            Path("project-a".to_string()),
+            Json(request("corrected")),
+        )
+        .await
+        .unwrap()
+        .0;
+
+        let listed = list_runs(
+            axum::extract::State(AppState {
+                ledger: ledger.clone(),
+            }),
+            Path("project-a".to_string()),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(vec![created.clone()], listed);
+
+        let found = get_run(
+            axum::extract::State(AppState {
+                ledger: ledger.clone(),
+            }),
+            Path(("project-a".to_string(), created.run_id.clone())),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(created, found);
+
+        let not_found = get_run(
+            axum::extract::State(AppState {
+                ledger: ledger.clone(),
+            }),
+            Path(("project-b".to_string(), found.run_id)),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(StatusCode::NOT_FOUND, not_found.0);
+
+        drop(ledger);
+        tokio::fs::remove_dir_all(directory).await.unwrap();
     }
 }

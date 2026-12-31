@@ -13,5 +13,6 @@ __pycache__/
 *.tsbuildinfo
 **/data/artifacts/
 /data/reasoning*
+/data/validation/
 Cargo.lock
 !Cargo.lock

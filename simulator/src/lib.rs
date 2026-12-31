@@ -1,4 +1,4 @@
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum FixtureVariant {
@@ -46,25 +46,25 @@ impl AuthorizationPolicy {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum OperationOutcome {
     Accepted,
     Rejected,
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum OracleVerdict {
     Pass,
     Fail,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 pub struct SimulationTraceStep {
     pub sequence: u8,
-    pub case_id: &'static str,
-    pub policy: &'static str,
+    pub case_id: String,
+    pub policy: String,
     pub decision: OperationOutcome,
 }
 
@@ -104,14 +104,14 @@ pub fn simulate(variant: FixtureVariant) -> SimulationResult {
         trace: vec![
             SimulationTraceStep {
                 sequence: 1,
-                case_id: "unauthorized_protected_operation",
-                policy: policy_name,
+                case_id: "unauthorized_protected_operation".to_string(),
+                policy: policy_name.to_string(),
                 decision: adversarial,
             },
             SimulationTraceStep {
                 sequence: 2,
-                case_id: "authorized_protected_operation",
-                policy: policy_name,
+                case_id: "authorized_protected_operation".to_string(),
+                policy: policy_name.to_string(),
                 decision: benign,
             },
         ],

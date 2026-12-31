@@ -125,7 +125,7 @@ describe("Sentinel-X Studio", () => {
     await waitFor(() => expect(screen.getByText(/approval reference: not_verified/i)).toBeInTheDocument());
     expect(screen.getByText(/unauthorized_protected_operation: REJECTED/)).toBeInTheDocument();
     const [url, options] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/validation/test-runs");
+    expect(url).toBe("/api/validation/projects/demo-project/test-runs");
     expect(JSON.parse(options.body as string).fixture_variant).toBe("missing_authorization");
   });
 });
