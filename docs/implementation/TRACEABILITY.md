@@ -4,7 +4,7 @@ Statuses: NOT_STARTED / IN_PROGRESS / VERIFIED / BLOCKED.
 
 | Requirement | Status | Implementation / test evidence |
 |---|---|---|
-| SX-001 Workspace | IN_PROGRESS | Project/artifact/snapshot/approval API; deterministic immutable snapshot digest |
+| SX-001 Workspace | IN_PROGRESS | JDBC-backed project/artifact/snapshot/approval records and controller-recreation persistence test (`services/workspace-service/src/main/java/com/sentinelx/workspace/api/WorkspaceController.java`, `services/workspace-service/src/main/resources/schema.sql`, `services/workspace-service/src/test/java/com/sentinelx/workspace/api/WorkspaceControllerTest.java`); PostgreSQL startup remains unverified |
 | SX-002 Artifact ingestion | IN_PROGRESS | Rust extraction endpoint; JSON topology fixture and bounded JSON validation |
 | SX-003 Extraction | IN_PROGRESS | JSON component/connection extraction with JSON Pointer locators and E3 evidence |
 | SX-004 IR Studio | NOT_STARTED | |

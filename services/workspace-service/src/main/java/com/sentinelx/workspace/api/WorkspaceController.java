@@ -1,16 +1,15 @@
 package com.sentinelx.workspace.api;
 
-import java.time.Instant;
-import java.util.List;
-import java.util.Map;
-import java.util.HashMap;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 
 import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -22,45 +21,48 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/v1")
 public class WorkspaceController {
-    private final Map<String, Map<String, Object>> projects = new ConcurrentHashMap<>();
-    private final Map<String, Map<String, Object>> artifacts = new ConcurrentHashMap<>();
-    private final Map<String, Map<String, Object>> snapshots = new ConcurrentHashMap<>();
-    private final Map<String, Map<String, Object>> approvals = new ConcurrentHashMap<>();
+    private final JdbcTemplate jdbc;
 
-    public WorkspaceController() {
-        var demo = new HashMap<String, Object>();
-        demo.put("id", "demo-project");
-        demo.put("name", "Synthetic Automotive Demo");
-        demo.put("domain", "automotive");
-        demo.put("scope", "TCU to diagnostic ECU");
-        demo.put("role", "engineer");
-        demo.put("archived_at", null);
-        projects.put("demo-project", demo);
+    public WorkspaceController(JdbcTemplate jdbc) {
+        this.jdbc = jdbc;
+        jdbc.update("""
+                INSERT INTO projects (id, name, domain, scope, project_role, archived_at, created_at)
+                SELECT ?, ?, ?, ?, ?, ?, ?
+                WHERE NOT EXISTS (SELECT 1 FROM projects WHERE id = ?)
+                """,
+                "demo-project", "Synthetic Automotive Demo", "automotive",
+                "TCU to diagnostic ECU", "engineer", null, Instant.now().toString(), "demo-project");
     }
 
     @GetMapping("/projects")
     public List<Map<String, Object>> projects() {
-        return List.copyOf(projects.values());
+        return jdbc.queryForList("""
+                SELECT id, name, domain, scope, project_role AS role, archived_at
+                FROM projects ORDER BY created_at, id
+                """);
     }
 
     @PostMapping("/projects")
     public Map<String, Object> createProject(@RequestBody Map<String, Object> body) {
         String id = UUID.randomUUID().toString();
-        Map<String, Object> project = Map.of("id", id,
-                "name", body.getOrDefault("name", "Untitled project").toString(),
-                "domain", body.getOrDefault("domain", "automotive").toString(),
-                "scope", body.getOrDefault("scope", "").toString(),
-                "role", "engineer", "archived_at", null);
-        projects.put(id, project);
-        return project;
+        jdbc.update("""
+                INSERT INTO projects (id, name, domain, scope, project_role, archived_at, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                id, value(body, "name", "Untitled project"), value(body, "domain", "automotive"),
+                value(body, "scope", ""), "engineer", null, Instant.now().toString());
+        return jdbc.queryForMap("""
+                SELECT id, name, domain, scope, project_role AS role, archived_at FROM projects WHERE id = ?
+                """, id);
     }
 
     @GetMapping("/projects/{projectId}/artifacts")
     public List<Map<String, Object>> artifacts(@PathVariable String projectId) {
         requireProject(projectId);
-        return artifacts.values().stream()
-                .filter(a -> projectId.equals(a.get("project_id")))
-                .toList();
+        return jdbc.queryForList("""
+                SELECT id, project_id, logical_path, kind, content_hash, status, created_at
+                FROM artifacts WHERE project_id = ? ORDER BY created_at, id
+                """, projectId);
     }
 
     @PostMapping("/projects/{projectId}/artifacts")
@@ -68,22 +70,27 @@ public class WorkspaceController {
                                                 @RequestBody Map<String, Object> body) {
         requireProject(projectId);
         String id = UUID.randomUUID().toString();
-        Map<String, Object> artifact = Map.of(
-                "id", id, "project_id", projectId,
-                "logical_path", body.getOrDefault("logical_path", "fixture.json").toString(),
-                "kind", body.getOrDefault("kind", "application/json").toString(),
-                "content_hash", body.getOrDefault("content_hash", "unknown").toString(),
-                "status", "registered", "created_at", Instant.now().toString());
-        artifacts.put(id, artifact);
-        return artifact;
+        String createdAt = Instant.now().toString();
+        jdbc.update("""
+                INSERT INTO artifacts (id, project_id, logical_path, kind, content_hash, status, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                id, projectId, value(body, "logical_path", "fixture.json"),
+                value(body, "kind", "application/json"), value(body, "content_hash", "unknown"),
+                "registered", createdAt);
+        return jdbc.queryForMap("""
+                SELECT id, project_id, logical_path, kind, content_hash, status, created_at
+                FROM artifacts WHERE id = ?
+                """, id);
     }
 
     @GetMapping("/projects/{projectId}/snapshots")
     public List<Map<String, Object>> snapshots(@PathVariable String projectId) {
         requireProject(projectId);
-        return snapshots.values().stream()
-                .filter(s -> projectId.equals(s.get("project_id")))
-                .toList();
+        return jdbc.queryForList("""
+                SELECT id, project_id, schema_version, canonical_digest, coverage_flags, status, published_at
+                FROM snapshots WHERE project_id = ? ORDER BY published_at, id
+                """, projectId);
     }
 
     @PostMapping("/projects/{projectId}/snapshots")
@@ -92,14 +99,17 @@ public class WorkspaceController {
         requireProject(projectId);
         String id = UUID.randomUUID().toString();
         String canonicalDigest = sha256Canonical(body);
-        Map<String, Object> snapshot = Map.of(
-                "id", id, "project_id", projectId,
-                "schema_version", "1.0",
-                "canonical_digest", canonicalDigest,
-                "coverage_flags", body.getOrDefault("coverage_flags", List.of()).toString(),
-                "status", "published", "published_at", Instant.now().toString());
-        snapshots.put(id, snapshot);
-        return snapshot;
+        String coverageFlags = body.getOrDefault("coverage_flags", List.of()).toString();
+        String publishedAt = Instant.now().toString();
+        jdbc.update("""
+                INSERT INTO snapshots (id, project_id, schema_version, canonical_digest, coverage_flags, status, published_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                id, projectId, "1.0", canonicalDigest, coverageFlags, "published", publishedAt);
+        return jdbc.queryForMap("""
+                SELECT id, project_id, schema_version, canonical_digest, coverage_flags, status, published_at
+                FROM snapshots WHERE id = ?
+                """, id);
     }
 
     @PostMapping("/projects/{projectId}/approvals")
@@ -111,21 +121,24 @@ public class WorkspaceController {
                     "Only a reviewer may approve test plans");
         }
         String id = UUID.randomUUID().toString();
-        Map<String, Object> approval = Map.of(
-                "id", id, "project_id", projectId,
-                "actor", body.getOrDefault("actor", "unknown").toString(),
-                "subject_kind", "test_plan",
-                "subject_digest", body.getOrDefault("subject_digest", "").toString(),
-                "outcome", "approved", "timestamp", Instant.now().toString());
-        approvals.put(id, approval);
-        return approval;
+        String timestamp = Instant.now().toString();
+        jdbc.update("""
+                INSERT INTO approvals (id, project_id, actor, subject_kind, subject_digest, outcome, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                id, projectId, value(body, "actor", "unknown"), "test_plan",
+                value(body, "subject_digest", ""), "approved", timestamp);
+        return jdbc.queryForMap("""
+                SELECT id, project_id, actor, subject_kind, subject_digest, outcome, created_at AS timestamp
+                FROM approvals WHERE id = ?
+                """, id);
     }
 
     @GetMapping("/projects/{projectId}/overview")
     public Map<String, Object> overview(@PathVariable String projectId) {
         requireProject(projectId);
-        long artifactCount = artifacts.values().stream().filter(a -> projectId.equals(a.get("project_id"))).count();
-        long snapshotCount = snapshots.values().stream().filter(s -> projectId.equals(s.get("project_id"))).count();
+        long artifactCount = count("artifacts", projectId);
+        long snapshotCount = count("snapshots", projectId);
         return Map.of("project_id", projectId, "artifact_count", artifactCount,
                 "snapshot_count", snapshotCount, "finding_count", 1,
                 "stale_count", 0, "run_count", 0);
@@ -136,10 +149,22 @@ public class WorkspaceController {
         return Map.of("status", "live");
     }
 
+    private long count(String table, String projectId) {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM " + table + " WHERE project_id = ?",
+                Long.class, projectId);
+    }
+
     private void requireProject(String projectId) {
-        if (!projects.containsKey(projectId)) {
+        Long count = jdbc.queryForObject("SELECT COUNT(*) FROM projects WHERE id = ?",
+                Long.class, projectId);
+        if (count == null || count == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown project");
         }
+    }
+
+    private static String value(Map<String, Object> body, String key, String fallback) {
+        Object value = body.get(key);
+        return value == null ? fallback : value.toString();
     }
 
     static String sha256Canonical(Map<String, Object> body) {
