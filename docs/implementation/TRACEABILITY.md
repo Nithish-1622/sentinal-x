@@ -5,8 +5,8 @@ Statuses: NOT_STARTED / IN_PROGRESS / VERIFIED / BLOCKED.
 | Requirement | Status | Implementation / test evidence |
 |---|---|---|
 | SX-001 Workspace | IN_PROGRESS | Workspace project/artifact/snapshot/approval API |
-| SX-002 Artifact ingestion | IN_PROGRESS | Rust extraction endpoint; broader formats pending |
-| SX-003 Extraction | NOT_STARTED | |
+| SX-002 Artifact ingestion | IN_PROGRESS | Rust extraction endpoint; JSON topology fixture and bounded JSON validation |
+| SX-003 Extraction | IN_PROGRESS | JSON component/connection extraction with JSON Pointer locators and E3 evidence |
 | SX-004 IR Studio | NOT_STARTED | |
 | SX-005 Architecture visualizer | NOT_STARTED | |
 | SX-006 Adaptive knowledge | NOT_STARTED | |

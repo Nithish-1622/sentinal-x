@@ -5,7 +5,7 @@
 | G1 Reproducible build | IN_PROGRESS | `mvn test`, `cargo build`, `npm build`, `uv sync` | Java compile passed; Rust build passed; frontend build passed; Docker blocked by unavailable Linux engine |
 | G2 Contracts | IN_PROGRESS | `make test` | Java 6, Rust 7, Python 2, frontend 1 tests passed |
 | G3 Evidence | IN_PROGRESS | reasoning demo endpoint | UNKNOWN evidence state retained and exposed |
-| G4 Ingestion | NOT_STARTED | | |
+| G4 Ingestion | IN_PROGRESS | `cargo test --workspace --locked` | JSON hash, malformed input and topology fact tests |
 | G5 Reasoning | NOT_STARTED | | |
 | G6 Validation | NOT_STARTED | | |
 | G7 Mitigation | NOT_STARTED | | |
