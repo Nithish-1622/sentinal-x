@@ -54,7 +54,7 @@ class WorkspaceControllerTest {
                     "content_hash", "sha256:" + artifactHash,
                     "storage_key", "projects/" + projectId + "/" + artifactHash,
                     "byte_size", 25));
-            controller.publishSnapshot(projectId, Map.of("facts", List.of("synthetic")));
+            var publishedSnapshot = controller.publishSnapshot(projectId, Map.of("facts", List.of("synthetic")));
             controller.approve(projectId, Map.of("role", "reviewer", "actor", "reviewer-1"));
 
             var restartedController = new WorkspaceController(new JdbcTemplate(database));
@@ -65,6 +65,9 @@ class WorkspaceControllerTest {
             assertEquals(1, restartedController.snapshots(projectId).size());
             assertEquals("{\"facts\":[\"synthetic\"]}",
                     restartedController.snapshots(projectId).getFirst().get("snapshot_payload"));
+            assertEquals("{\"facts\":[\"synthetic\"]}",
+                    restartedController.snapshot(projectId, publishedSnapshot.get("id").toString())
+                            .get("snapshot_payload"));
             assertEquals(1L, restartedController.overview(projectId).get("artifact_count"));
             assertNull(restartedController.overview(projectId).get("finding_count"));
             assertEquals(1L, new JdbcTemplate(database).queryForObject(

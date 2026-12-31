@@ -43,6 +43,9 @@ struct ExtractedFact {
     object: Option<String>,
     locator: String,
     evidence_level: String,
+    assertion_kind: String,
+    declared_value: Option<String>,
+    truth_state: Option<String>,
 }
 
 async fn extract(
@@ -261,7 +264,22 @@ fn extract_json_facts(kind: &str, content: &str) -> Vec<ExtractedFact> {
                     object: Some(kind.to_string()),
                     locator: format!("$.components[{index}]"),
                     evidence_level: "E3".to_string(),
+                    assertion_kind: "static".to_string(),
+                    declared_value: None,
+                    truth_state: None,
                 });
+                if let Some(zone) = component.get("trust_zone").and_then(|v| v.as_str()) {
+                    facts.push(ExtractedFact {
+                        predicate: "trust_zone".to_string(),
+                        subject: id.to_string(),
+                        object: Some(zone.to_string()),
+                        locator: format!("$.components[{index}].trust_zone"),
+                        evidence_level: "E3".to_string(),
+                        assertion_kind: "static".to_string(),
+                        declared_value: None,
+                        truth_state: None,
+                    });
+                }
             }
         }
     }
@@ -276,6 +294,36 @@ fn extract_json_facts(kind: &str, content: &str) -> Vec<ExtractedFact> {
                     object: Some(to.to_string()),
                     locator: format!("$.connections[{index}]"),
                     evidence_level: "E3".to_string(),
+                    assertion_kind: "static".to_string(),
+                    declared_value: None,
+                    truth_state: None,
+                });
+            }
+        }
+    }
+    if let Some(constraints) = document.get("constraints").and_then(|v| v.as_array()) {
+        for (index, constraint) in constraints.iter().enumerate() {
+            let predicate = constraint.get("predicate").and_then(|v| v.as_str());
+            let target = constraint.get("target").and_then(|v| v.as_str());
+            if let (Some(predicate), Some(target)) = (predicate, target) {
+                let truth_state = constraint
+                    .get("truth_state")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("unknown")
+                    .to_ascii_uppercase();
+                let declared_value = constraint
+                    .get("declared_value")
+                    .and_then(|v| v.as_str())
+                    .map(str::to_string);
+                facts.push(ExtractedFact {
+                    predicate: predicate.to_string(),
+                    subject: target.to_string(),
+                    object: declared_value.clone(),
+                    locator: format!("$.constraints[{index}]"),
+                    evidence_level: "E1".to_string(),
+                    assertion_kind: "declared".to_string(),
+                    declared_value,
+                    truth_state: Some(truth_state),
                 });
             }
         }
@@ -358,6 +406,34 @@ mod tests {
         assert_eq!("E3", facts[0].evidence_level);
         assert_eq!("communicates_with", facts[2].predicate);
         assert_eq!("$.connections[0]", facts[2].locator);
+    }
+
+    #[test]
+    fn preserves_trust_zones_and_does_not_promote_declared_controls_to_static_facts() {
+        let json = r#"{
+          "components":[{"id":"TCU","type":"ecu","trust_zone":"external_connected"}],
+          "constraints":[{
+            "predicate":"authorization_enforced",
+            "target":"DiagnosticECU",
+            "declared_value":"SATISFIED",
+            "truth_state":"unknown"
+          }]
+        }"#;
+        let facts = extract_json_facts("application/json", json);
+        assert_eq!(3, facts.len());
+        assert_eq!("external_connected", facts[1].object.as_deref().unwrap());
+
+        let declared_control = facts
+            .iter()
+            .find(|fact| fact.predicate == "authorization_enforced")
+            .unwrap();
+        assert_eq!("E1", declared_control.evidence_level);
+        assert_eq!("declared", declared_control.assertion_kind);
+        assert_eq!(
+            "SATISFIED",
+            declared_control.declared_value.as_deref().unwrap()
+        );
+        assert_eq!("UNKNOWN", declared_control.truth_state.as_deref().unwrap());
     }
 
     #[test]

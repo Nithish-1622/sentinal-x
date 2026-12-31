@@ -57,3 +57,18 @@ paths:
                 coverage_flags: { type: array, items: { type: string } }
       responses:
         "200": { description: Immutable canonical snapshot published }
+  /api/v1/projects/{projectId}/snapshots/{snapshotId}:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: snapshotId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getPublishedSnapshot
+      responses:
+        "200": { description: Published snapshot payload and canonical digest }
+        "404": { description: Project or snapshot does not exist }

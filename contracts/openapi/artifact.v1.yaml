@@ -45,13 +45,16 @@ paths:
                     type: array
                     items:
                       type: object
-                      required: [predicate, subject, locator, evidence_level]
+                      required: [predicate, subject, locator, evidence_level, assertion_kind]
                       properties:
                         predicate: { type: string }
                         subject: { type: string }
                         object: { type: [string, "null"] }
                         locator: { type: string }
-                        evidence_level: { type: string, enum: [E3] }
+                        evidence_level: { type: string, enum: [E1, E3] }
+                        assertion_kind: { type: string, enum: [declared, static] }
+                        declared_value: { type: [string, "null"] }
+                        truth_state: { type: [string, "null"], enum: [SATISFIED, UNSATISFIED, UNKNOWN, null] }
         "400": { description: Invalid project or filename metadata }
         "413": { description: Artifact exceeds the byte limit }
         "415": { description: Unsupported artifact kind }

@@ -111,6 +111,20 @@ public class WorkspaceController {
                 """, projectId);
     }
 
+    @GetMapping("/projects/{projectId}/snapshots/{snapshotId}")
+    public Map<String, Object> snapshot(@PathVariable String projectId, @PathVariable String snapshotId) {
+        requireProject(projectId);
+        try {
+            return jdbc.queryForMap("""
+                    SELECT id, project_id, schema_version, canonical_digest, coverage_flags,
+                           snapshot_payload, status, published_at
+                    FROM snapshots WHERE project_id = ? AND id = ?
+                    """, projectId, snapshotId);
+        } catch (org.springframework.dao.EmptyResultDataAccessException exception) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown snapshot");
+        }
+    }
+
     @PostMapping("/projects/{projectId}/snapshots")
     public Map<String, Object> publishSnapshot(@PathVariable String projectId,
                                                @RequestBody Map<String, Object> body) {

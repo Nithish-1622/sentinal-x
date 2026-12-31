@@ -16,7 +16,8 @@ hardware, certification or production penetration-testing claims.
 
 ## Local demo
 
-Prerequisites: Git, JDK 21, Maven 3.9.11, Node 24, Python 3.13/3.14, uv,
+Prerequisites: Git, GNU Make, PowerShell 5.1+ (Windows) or PowerShell 7
+(other platforms), JDK 21, Maven 3.9.11, Node 24, Python 3.13/3.14, uv,
 Rust 1.101+, Docker Engine and Docker Compose.
 
 ```powershell
@@ -34,6 +35,11 @@ the demo does not include OIDC/RBAC or project-membership authorization.
 The demo workspace can import a JSON topology up to 1 MB. Uploaded bytes are
 stored in the project-scoped `artifact-data` volume, while extracted facts,
 artifact references and snapshot digests are recorded by the workspace service.
+After publication, the reasoning service fetches that immutable workspace
+snapshot, derives bounded deterministic paths/findings from static topology
+facts, retains UNKNOWN authorization unless implementation evidence exists,
+and persists the result in its own database. These are model-based candidate
+findings, not validated vulnerabilities or vehicle observations.
 Only the documented JSON topology subset is extracted; other import formats
 remain unsupported.
 

@@ -3,6 +3,21 @@ server:
 spring:
   application:
     name: reasoning-service
+  datasource:
+    url: "${SPRING_DATASOURCE_URL:jdbc:h2:file:./data/reasoning;MODE=PostgreSQL}"
+    username: ${SPRING_DATASOURCE_USERNAME:sa}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
+  sql:
+    init:
+      mode: always
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+  threads:
+    virtual:
+      enabled: true
+sentinelx:
+  workspace-service:
+    url: ${WORKSPACE_SERVICE_URL:http://localhost:8081}
 management:
   endpoints:
     web:

@@ -25,6 +25,9 @@ type ExtractedFact = {
   object: string | null;
   locator: string;
   evidence_level: string;
+  assertion_kind: string;
+  declared_value?: string;
+  truth_state?: string;
 };
 
 type ExtractionResult = {
@@ -42,6 +45,31 @@ type SnapshotResult = {
   canonical_digest: string;
 };
 
+type AssessmentResult = {
+  id: string;
+  snapshot_id: string;
+  snapshot_digest: string;
+  findings: Array<{
+    id: string;
+    classification: string;
+    disposition: string;
+    title: string;
+    risk_state: string;
+    evidence: string[];
+    missing_evidence: string[];
+  }>;
+  paths: Array<{
+    id: string;
+    goal: string;
+    status: string;
+    nodes: string[];
+    prerequisites: Array<{ predicate: string; state: string }>;
+  }>;
+  diagnostics: string[];
+  coverage_flags: string[];
+  search_complete: boolean;
+};
+
 export default function App() {
   const [result, setResult] = useState<RunResult | null>(null);
   const [variant, setVariant] = useState("missing_authorization");
@@ -51,12 +79,14 @@ export default function App() {
   const [importError, setImportError] = useState("");
   const [extraction, setExtraction] = useState<ExtractionResult | null>(null);
   const [snapshot, setSnapshot] = useState<SnapshotResult | null>(null);
+  const [assessment, setAssessment] = useState<AssessmentResult | null>(null);
 
   async function importTopology(file: File) {
     setImportBusy(true);
     setImportError("");
     setExtraction(null);
     setSnapshot(null);
+    setAssessment(null);
     try {
       if (file.size === 0 || file.size > 1_000_000) {
         throw new Error("Choose a non-empty JSON artifact no larger than 1,000,000 bytes.");
@@ -100,8 +130,12 @@ export default function App() {
         },
       );
       setSnapshot(published);
+      setAssessment(await postJson<AssessmentResult>(
+        "/api/reasoning/projects/demo-project/assessments",
+        { snapshot_id: published.id },
+      ));
     } catch (e) {
-      setImportError(e instanceof Error ? e.message : "Unable to import artifact.");
+      setImportError(e instanceof Error ? e.message : "Unable to complete import and assessment.");
     } finally {
       setImportBusy(false);
     }
@@ -164,11 +198,35 @@ export default function App() {
             <p>Artifact SHA-256: <code>{extraction.content_hash}</code> ({extraction.byte_size} bytes)</p>
             <p>Extracted {extraction.facts.length} supported facts from <code>{extraction.logical_path}</code>.</p>
             {snapshot && <p role="status">Snapshot published: <code>{snapshot.canonical_digest}</code></p>}
+            {assessment && <section aria-label="Snapshot assurance assessment">
+              <h4>Deterministic assessment</h4>
+              <p>Assessment <code>{assessment.id}</code> is bound to the published snapshot.</p>
+              {!assessment.findings.length && <p>No candidate findings were derived from the available facts.</p>}
+              {assessment.findings.map((finding) => (
+                <article key={finding.id}>
+                  <h5>{finding.title}</h5>
+                  <p>{finding.classification} — {finding.disposition}; risk {finding.risk_state}</p>
+                  <p>Evidence: {finding.evidence.join(", ") || "none"}</p>
+                  <p>Missing evidence: {finding.missing_evidence.join(", ") || "none"}</p>
+                </article>
+              ))}
+              <h5>Attack paths</h5>
+              {!assessment.paths.length && <p>No external-to-diagnostic route was found.</p>}
+              {assessment.paths.map((path) => (
+                <article key={path.id}>
+                  <p>{path.goal}: {path.nodes.join(" → ")} ({path.status})</p>
+                  <p>{path.prerequisites.map((item) => `${item.predicate}=${item.state}`).join("; ")}</p>
+                </article>
+              ))}
+              {assessment.coverage_flags.length > 0 && <p>Coverage: {assessment.coverage_flags.join(", ")}</p>}
+              {!assessment.search_complete && <p>Path enumeration reached a configured safety bound.</p>}
+            </section>}
             <ul className="fact-list">
               {extraction.facts.map((fact, index) => (
                 <li key={`${fact.locator}-${index}`}>
                   <code>{fact.locator}</code> — {fact.predicate}: {fact.subject}
-                  {fact.object ? ` → ${fact.object}` : ""} ({fact.evidence_level})
+                  {fact.object ? ` → ${fact.object}` : ""} ({fact.evidence_level}, {fact.assertion_kind})
+                  {fact.truth_state ? `; knowledge state ${fact.truth_state}` : ""}
                 </li>
               ))}
             </ul>

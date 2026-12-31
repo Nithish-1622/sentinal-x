@@ -30,6 +30,7 @@ describe("Sentinel-X Studio", () => {
         object: "ecu",
         locator: "$.components[0]",
         evidence_level: "E3",
+        assertion_kind: "static",
       }],
     };
     const fetchMock = vi.fn()
@@ -38,6 +39,36 @@ describe("Sentinel-X Studio", () => {
       .mockResolvedValueOnce({
         ok: true,
         json: async () => ({ id: "snapshot-1", canonical_digest: "sha256:published" }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          id: "assessment-1",
+          snapshot_id: "snapshot-1",
+          snapshot_digest: "sha256:published",
+          findings: [{
+            id: "finding-1",
+            classification: "potential_threat",
+            disposition: "under_investigation",
+            title: "Potential unauthorized diagnostic access",
+            risk_state: "UNKNOWN",
+            evidence: ["$.connections[0]"],
+            missing_evidence: ["authorization_enforced"],
+          }],
+          paths: [{
+            id: "path-1",
+            goal: "External access to diagnostic operations",
+            status: "conditional",
+            nodes: ["TCU", "DiagnosticECU"],
+            prerequisites: [
+              { predicate: "route_reachable", state: "SATISFIED" },
+              { predicate: "authorization_enforced", state: "UNKNOWN" },
+            ],
+          }],
+          diagnostics: [],
+          coverage_flags: [],
+          search_complete: true,
+        }),
       });
     vi.stubGlobal("fetch", fetchMock);
     render(<App />);
@@ -46,10 +77,15 @@ describe("Sentinel-X Studio", () => {
       target: { files: [new File(['{"components":[]}'], "architecture.json", { type: "application/json" })] },
     });
 
-    await waitFor(() => expect(screen.getByText(/Snapshot published/i)).toBeInTheDocument());
-    expect(fetchMock).toHaveBeenCalledTimes(3);
+    await waitFor(() => expect(screen.getByRole("heading", {
+      name: "Potential unauthorized diagnostic access",
+    })).toBeInTheDocument());
+    expect(screen.getByText(/authorization_enforced=UNKNOWN/)).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(fetchMock.mock.calls[0][0]).toBe("/api/artifact/extractions");
     expect(fetchMock.mock.calls[0][1].body).toBeInstanceOf(File);
+    expect(fetchMock.mock.calls[3][0]).toBe("/api/reasoning/projects/demo-project/assessments");
+    expect(JSON.parse(fetchMock.mock.calls[3][1].body as string)).toEqual({ snapshot_id: "snapshot-1" });
     expect(screen.getByText(/component_present: TCU/i)).toBeInTheDocument();
   });
 });

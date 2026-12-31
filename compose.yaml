@@ -5,8 +5,16 @@ services:
       POSTGRES_DB: ${POSTGRES_DB:-sentinelx}
       POSTGRES_USER: ${POSTGRES_USER:-sentinelx}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-only}
+      WORKSPACE_DB: ${WORKSPACE_DB:-sentinelx_workspace}
+      WORKSPACE_DB_USER: ${WORKSPACE_DB_USER:-sentinelx_workspace}
+      WORKSPACE_DB_PASSWORD: ${WORKSPACE_DB_PASSWORD:-change-me-workspace-local-only}
+      REASONING_DB: ${REASONING_DB:-sentinelx_reasoning}
+      REASONING_DB_USER: ${REASONING_DB_USER:-sentinelx_reasoning}
+      REASONING_DB_PASSWORD: ${REASONING_DB_PASSWORD:-change-me-reasoning-local-only}
     ports: ["127.0.0.1:5432:5432"]
-    volumes: ["postgres-data:/var/lib/postgresql"]
+    volumes:
+      - postgres-data:/var/lib/postgresql
+      - ./scripts/postgres-provision.sh:/docker-entrypoint-initdb.d/10-provision-service-databases.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sentinelx} -d ${POSTGRES_DB:-sentinelx}"]
       interval: 5s
@@ -24,9 +32,9 @@ services:
     build: ./services/workspace-service
     ports: ["127.0.0.1:8081:8081"]
     environment:
-      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-sentinelx}
-      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-sentinelx}
-      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-only}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${WORKSPACE_DB:-sentinelx_workspace}
+      SPRING_DATASOURCE_USERNAME: ${WORKSPACE_DB_USER:-sentinelx_workspace}
+      SPRING_DATASOURCE_PASSWORD: ${WORKSPACE_DB_PASSWORD:-change-me-workspace-local-only}
     depends_on:
       postgres:
         condition: service_healthy
@@ -34,6 +42,16 @@ services:
   reasoning-service:
     build: ./services/reasoning-service
     ports: ["127.0.0.1:8082:8082"]
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${REASONING_DB:-sentinelx_reasoning}
+      SPRING_DATASOURCE_USERNAME: ${REASONING_DB_USER:-sentinelx_reasoning}
+      SPRING_DATASOURCE_PASSWORD: ${REASONING_DB_PASSWORD:-change-me-reasoning-local-only}
+      WORKSPACE_SERVICE_URL: http://workspace-service:8081
+    depends_on:
+      postgres:
+        condition: service_healthy
+      workspace-service:
+        condition: service_started
 
   artifact-service:
     build:

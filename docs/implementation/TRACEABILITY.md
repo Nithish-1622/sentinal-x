@@ -10,10 +10,10 @@ Statuses: NOT_STARTED / IN_PROGRESS / VERIFIED / BLOCKED.
 | SX-004 IR Studio | NOT_STARTED | |
 | SX-005 Architecture visualizer | NOT_STARTED | |
 | SX-006 Adaptive knowledge | NOT_STARTED | |
-| SX-007 Threat identification | NOT_STARTED | |
+| SX-007 Threat identification | IN_PROGRESS | Deterministic `AUTO-DIAG-001` candidate derived from E3 static topology facts in a digest-verified published snapshot; truth state remains UNKNOWN without E3 static authorization evidence (`services/reasoning-service/src/main/java/com/sentinelx/reasoning/domain/DeterministicAssuranceEngine.java`, `AssuranceAssessmentService.java`, related reasoning tests); JSON topology scope only |
 | SX-008 Deterministic validation | NOT_STARTED | |
-| SX-009 Finding and risk workbench | NOT_STARTED | |
-| SX-010 Attack path explorer | NOT_STARTED | |
+| SX-009 Finding and risk workbench | IN_PROGRESS | Snapshot-derived candidate findings and evidence/missing-evidence locators persisted in reasoning-owned JDBC tables and rendered in the upload flow; 12 reasoning tests and 2 frontend tests |
+| SX-010 Attack path explorer | IN_PROGRESS | Bounded deterministic external-to-diagnostic route enumeration with cycles, dangling-edge, declared-edge and safety-bound handling; paths persist with prerequisite states and evidence locators; 7 engine tests |
 | SX-011 Security obligations | NOT_STARTED | |
 | SX-012 Adaptive test generation | IN_PROGRESS | Typed dual-oracle frontend plan binding and fixture variants |
 | SX-013 Virtual laboratory | IN_PROGRESS | Approved digest validation, logical run execution and three outcome variants |
