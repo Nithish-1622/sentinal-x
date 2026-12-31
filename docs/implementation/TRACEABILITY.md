@@ -1,0 +1,27 @@
+# Sentinel-X Requirement Traceability
+
+Statuses: NOT_STARTED / IN_PROGRESS / VERIFIED / BLOCKED.
+
+| Requirement | Status | Implementation / test evidence |
+|---|---|---|
+| SX-001 Workspace | NOT_STARTED | |
+| SX-002 Artifact ingestion | NOT_STARTED | |
+| SX-003 Extraction | NOT_STARTED | |
+| SX-004 IR Studio | NOT_STARTED | |
+| SX-005 Architecture visualizer | NOT_STARTED | |
+| SX-006 Adaptive knowledge | NOT_STARTED | |
+| SX-007 Threat identification | NOT_STARTED | |
+| SX-008 Deterministic validation | NOT_STARTED | |
+| SX-009 Finding and risk workbench | NOT_STARTED | |
+| SX-010 Attack path explorer | NOT_STARTED | |
+| SX-011 Security obligations | NOT_STARTED | |
+| SX-012 Adaptive test generation | NOT_STARTED | |
+| SX-013 Virtual laboratory | NOT_STARTED | |
+| SX-014 Mitigation studio | NOT_STARTED | |
+| SX-015 Redesigned deliverables | NOT_STARTED | |
+| SX-016 Incremental re-assurance | NOT_STARTED | |
+| SX-017 Copilot | NOT_STARTED | |
+| SX-018 Assurance and reports | NOT_STARTED | |
+| SX-019 Workflow/recovery | NOT_STARTED | |
+| SX-020 Security/operations | NOT_STARTED | |
+| SX-021 Research evaluation | NOT_STARTED | |
