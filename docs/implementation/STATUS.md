@@ -17,7 +17,7 @@ Branch: dev-nith
 | Frontend | IN_PROGRESS | React build and 1 component test |
 | Synthetic fixture dataset | IN_PROGRESS | Manifest and three demo variants |
 | Demo/Make automation | IN_PROGRESS | Make targets and PowerShell scripts |
-| CI/release verification | NOT_STARTED | |
+| CI/release verification | IN_PROGRESS | Workflow definition and release gates remain |
 
 ## Environment inventory
 
@@ -37,4 +37,3 @@ Branch: dev-nith
 - Linux vcan native execution is unavailable until a suitable Linux runner/profile is available.
 - Clang is unavailable on this Windows host; Rust 1.101.0 is installed and verified.
 - Docker Compose could not start because the Docker Desktop Linux engine was unavailable.
-- GitHub pull request creation is blocked until GitKraken/GitHub authentication is authorized.
