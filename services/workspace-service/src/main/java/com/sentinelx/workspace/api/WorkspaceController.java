@@ -4,6 +4,9 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.HashMap;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -88,10 +91,11 @@ public class WorkspaceController {
                                                @RequestBody Map<String, Object> body) {
         requireProject(projectId);
         String id = UUID.randomUUID().toString();
+        String canonicalDigest = sha256Canonical(body);
         Map<String, Object> snapshot = Map.of(
                 "id", id, "project_id", projectId,
                 "schema_version", "1.0",
-                "canonical_digest", body.getOrDefault("canonical_digest", "sha256:pending").toString(),
+                "canonical_digest", canonicalDigest,
                 "coverage_flags", body.getOrDefault("coverage_flags", List.of()).toString(),
                 "status", "published", "published_at", Instant.now().toString());
         snapshots.put(id, snapshot);
@@ -135,6 +139,25 @@ public class WorkspaceController {
     private void requireProject(String projectId) {
         if (!projects.containsKey(projectId)) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown project");
+        }
+    }
+
+    static String sha256Canonical(Map<String, Object> body) {
+        String canonical = body.entrySet().stream()
+                .sorted(Map.Entry.comparingByKey())
+                .map(entry -> entry.getKey() + "=" + entry.getValue())
+                .reduce((left, right) -> left + "|" + right)
+                .orElse("");
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(canonical.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder("sha256:");
+            for (byte value : digest) {
+                hex.append(String.format("%02x", value));
+            }
+            return hex.toString();
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
         }
     }
 }

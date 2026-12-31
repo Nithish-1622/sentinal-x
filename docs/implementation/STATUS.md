@@ -9,7 +9,7 @@ Branch: dev-nith
 |---|---|---|
 | Repository governance | IN_PROGRESS | Branches, specifications and implementation documents |
 | Dependency inventory | IN_PROGRESS | Local tool inventory captured |
-| Workspace service | IN_PROGRESS | Spring API and controller tests |
+| Workspace service | IN_PROGRESS | Spring API, deterministic snapshot digests and 4 controller tests |
 | Reasoning service | IN_PROGRESS | Deterministic demo findings, paths and what-if |
 | Artifact service | IN_PROGRESS | Rust extraction endpoint, SHA-256 hashing, JSON topology facts and unit tests |
 | AI service | VERIFIED | Offline fixture service and 2 pytest tests |

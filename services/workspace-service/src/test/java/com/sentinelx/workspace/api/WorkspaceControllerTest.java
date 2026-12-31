@@ -25,4 +25,12 @@ class WorkspaceControllerTest {
                 Map.of("role", "reviewer", "actor", "reviewer-1", "subject_digest", "abc"));
         assertEquals("approved", approval.get("outcome"));
     }
+
+    @Test
+    void canonicalDigestIsDeterministicAndVersioned() {
+        var first = WorkspaceController.sha256Canonical(Map.of("facts", "a", "rules", "r"));
+        var second = WorkspaceController.sha256Canonical(Map.of("rules", "r", "facts", "a"));
+        assertTrue(first.startsWith("sha256:"));
+        assertEquals(first, second);
+    }
 }
