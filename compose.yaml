@@ -7,6 +7,11 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-only}
     ports: ["5432:5432"]
     volumes: ["postgres-data:/var/lib/postgresql"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sentinelx} -d ${POSTGRES_DB:-sentinelx}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
 
   rabbitmq:
     image: rabbitmq:4.4.2-management
@@ -18,7 +23,13 @@ services:
   workspace-service:
     build: ./services/workspace-service
     ports: ["8081:8081"]
-    depends_on: [postgres]
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB:-sentinelx}
+      SPRING_DATASOURCE_USERNAME: ${POSTGRES_USER:-sentinelx}
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-only}
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   reasoning-service:
     build: ./services/reasoning-service

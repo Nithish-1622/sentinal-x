@@ -4,9 +4,9 @@ spring:
   application:
     name: workspace-service
   datasource:
-    url: jdbc:h2:file:/tmp/sentinelx-workspace;MODE=PostgreSQL
-    username: sa
-    password:
+    url: ${SPRING_DATASOURCE_URL:jdbc:h2:file:/tmp/sentinelx-workspace;MODE=PostgreSQL}
+    username: ${SPRING_DATASOURCE_USERNAME:sa}
+    password: ${SPRING_DATASOURCE_PASSWORD:}
 management:
   endpoints:
     web:
