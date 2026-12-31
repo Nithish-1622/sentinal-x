@@ -1,0 +1,60 @@
+openapi: 3.1.0
+info:
+  title: Sentinel-X Validation API
+  version: 1.0.0
+paths:
+  /api/v1/test-runs:
+    post:
+      operationId: runSyntheticDualOracleFixture
+      description: Executes only a named in-process synthetic state-machine fixture; it does not send CAN/UDS traffic.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [plan_digest, approval_digest, snapshot_digest, environment_digest, fixture_variant]
+              properties:
+                plan_digest: { type: string, pattern: "^sha256:[A-Fa-f0-9]{64}$" }
+                approval_digest: { type: string, pattern: "^sha256:[A-Fa-f0-9]{64}$" }
+                snapshot_digest: { type: string, pattern: "^sha256:[A-Fa-f0-9]{64}$" }
+                environment_digest: { type: string, pattern: "^sha256:[A-Fa-f0-9]{64}$" }
+                fixture_variant:
+                  type: string
+                  enum: [missing_authorization, block_all, corrected]
+      responses:
+        "200":
+          description: Deterministic dual-oracle fixture outcome and bounded synthetic trace.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [run_id, status, approval_verification, execution_kind, trace]
+                properties:
+                  run_id: { type: string }
+                  status: { type: string, const: completed }
+                  approval_verification: { type: string, const: not_verified }
+                  execution_kind: { type: string, const: synthetic_state_machine }
+                  adversarial_oracle: { type: string, enum: [PASS, FAIL] }
+                  benign_oracle: { type: string, enum: [PASS, FAIL] }
+                  overall: { type: string, enum: [PASS, FAIL] }
+                  trace:
+                    type: array
+                    maxItems: 2
+                    items:
+                      type: object
+                      required: [sequence, case_id, policy, decision]
+                      properties:
+                        sequence: { type: integer, minimum: 1, maximum: 2 }
+                        case_id:
+                          type: string
+                          enum: [unauthorized_protected_operation, authorized_protected_operation]
+                        policy: { type: string }
+                        decision: { type: string, enum: [ACCEPTED, REJECTED] }
+        "400": { description: A binding digest is malformed }
+        "422": { description: The requested fixture is not allowlisted }
+  /health/live:
+    get:
+      operationId: validationHealth
+      responses:
+        "200": { description: Service and synthetic execution profile status }

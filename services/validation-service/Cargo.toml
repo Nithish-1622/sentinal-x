@@ -13,3 +13,6 @@ uuid = { version = "=1.18.1", features = ["v4", "serde"] }
 tracing = "=0.1.41"
 tracing-subscriber = { version = "=0.3.20", features = ["fmt"] }
 sentinelx-contracts = { path = "../rust/crates/contracts" }
+sentinelx-simulator = { path = "../../simulator" }
+sha2 = "=0.10.9"
+hex = "=0.4.3"

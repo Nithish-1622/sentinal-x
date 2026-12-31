@@ -1,8 +1,10 @@
 FROM rust:1.101.0 AS build
 WORKDIR /build
-COPY Cargo.toml rust-toolchain.toml ./
+COPY Cargo.toml Cargo.lock rust-toolchain.toml ./
 COPY services/rust/crates/contracts ./services/rust/crates/contracts
 COPY services/artifact-service ./services/artifact-service
+COPY services/validation-service ./services/validation-service
+COPY simulator ./simulator
 RUN cargo build --release -p artifact-service --locked
 
 FROM debian:bookworm-slim

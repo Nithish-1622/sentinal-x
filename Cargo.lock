@@ -413,7 +413,6 @@ name = "sentinelx-simulator"
 version = "0.1.0"
 dependencies = [
  "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -690,9 +689,12 @@ name = "validation-service"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "hex",
  "sentinelx-contracts",
+ "sentinelx-simulator",
  "serde",
  "serde_json",
+ "sha2",
  "tokio",
  "tracing",
  "tracing-subscriber",

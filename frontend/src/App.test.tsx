@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 import "@testing-library/jest-dom/vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import App from "./App";
 
 afterEach(() => {
+  cleanup();
   vi.unstubAllGlobals();
 });
 
@@ -87,5 +88,36 @@ describe("Sentinel-X Studio", () => {
     expect(fetchMock.mock.calls[3][0]).toBe("/api/reasoning/projects/demo-project/assessments");
     expect(JSON.parse(fetchMock.mock.calls[3][1].body as string)).toEqual({ snapshot_id: "snapshot-1" });
     expect(screen.getByText(/component_present: TCU/i)).toBeInTheDocument();
+  });
+
+  it("runs only the synthetic state-machine fixture and discloses unverified approval", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        run_id: "RUN-0123456789abcdef01234567",
+        adversarial_oracle: "PASS",
+        benign_oracle: "PASS",
+        overall: "PASS",
+        environment_profile: "logical-v1",
+        execution_kind: "synthetic_state_machine",
+        approval_verification: "not_verified",
+        trace: [{
+          sequence: 1,
+          case_id: "unauthorized_protected_operation",
+          policy: "require_authorization_fixture",
+          decision: "REJECTED",
+        }],
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Run synthetic test" }));
+
+    await waitFor(() => expect(screen.getByText(/approval reference: not_verified/i)).toBeInTheDocument());
+    expect(screen.getByText(/unauthorized_protected_operation: REJECTED/)).toBeInTheDocument();
+    const [url, options] = fetchMock.mock.calls[0];
+    expect(url).toBe("/api/validation/test-runs");
+    expect(JSON.parse(options.body as string).fixture_variant).toBe("missing_authorization");
   });
 });

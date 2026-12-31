@@ -17,6 +17,14 @@ type RunResult = {
   benign_oracle: string;
   overall: string;
   environment_profile: string;
+  execution_kind: string;
+  approval_verification: string;
+  trace: Array<{
+    sequence: number;
+    case_id: string;
+    policy: string;
+    decision: string;
+  }>;
 };
 
 type ExtractedFact = {
@@ -260,11 +268,19 @@ export default function App() {
             {!result && <p>No run executed in this view.</p>}
             {result && <>
               <p><code>{result.run_id}</code></p>
+              <p>Execution: {result.execution_kind}; approval reference: {result.approval_verification}.</p>
               <dl>
                 <dt>Adversarial</dt><dd>{result.adversarial_oracle}</dd>
                 <dt>Benign</dt><dd>{result.benign_oracle}</dd>
                 <dt>Overall</dt><dd className={result.overall === "PASS" ? "pass" : "fail"}>{result.overall}</dd>
               </dl>
+              <ol aria-label="Synthetic simulation trace">
+                {result.trace.map((step) => (
+                  <li key={step.sequence}>
+                    {step.case_id}: {step.decision} ({step.policy})
+                  </li>
+                ))}
+              </ol>
             </>}
           </article>
         </div>

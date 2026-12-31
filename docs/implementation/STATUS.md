@@ -13,9 +13,9 @@ Branch: dev-nith
 | Reasoning service | IN_PROGRESS | Deterministic bounded paths/findings derived from digest-checked published snapshots, JDBC persistence, explicit UNKNOWN authorization; 12 tests |
 | Artifact service | IN_PROGRESS | 1 MB bounded raw JSON upload, exact-byte SHA-256, project-scoped immutable file store and extraction diagnostics; 10 tests |
 | AI service | VERIFIED | Offline fixture service and 2 pytest tests |
-| Validation service | IN_PROGRESS | Exact digest binding, dual-oracle variants and 5 Rust tests |
+| Validation service | IN_PROGRESS | Allowlisted deterministic dual-oracle state-machine fixtures, reproducible run IDs and traces; approval references explicitly remain unverified; 8 Rust tests across service and simulator |
 | Frontend | IN_PROGRESS | React upload → extraction → workspace registration → snapshot publish → reasoning assessment flow; 2 component tests |
-| Synthetic fixture dataset | IN_PROGRESS | Manifest and three demo variants |
+| Synthetic fixture dataset | IN_PROGRESS | Three named policies (missing authorization, block all, corrected) with two bounded synthetic operations; no CAN/UDS frame generation |
 | Demo/Make automation | IN_PROGRESS | Make targets and PowerShell scripts |
 | CI/release verification | IN_PROGRESS | Workflow definition and release gates remain |
 | CI failure follow-up | VERIFIED | Python import-path fix passed locked sync + pytest locally and GitHub Actions run 7 |
