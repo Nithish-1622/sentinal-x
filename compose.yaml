@@ -1,0 +1,51 @@
+services:
+  postgres:
+    image: postgres:18.7
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-sentinelx}
+      POSTGRES_USER: ${POSTGRES_USER:-sentinelx}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-local-only}
+    ports: ["5432:5432"]
+    volumes: ["postgres-data:/var/lib/postgresql"]
+
+  rabbitmq:
+    image: rabbitmq:4.4.2-management
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_DEFAULT_USER:-sentinelx}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_DEFAULT_PASS:-change-me-local-only}
+    ports: ["5672:5672", "15672:15672"]
+
+  workspace-service:
+    build: ./services/workspace-service
+    ports: ["8081:8081"]
+    depends_on: [postgres]
+
+  reasoning-service:
+    build: ./services/reasoning-service
+    ports: ["8082:8082"]
+
+  artifact-service:
+    build:
+      context: .
+      dockerfile: services/artifact-service/Dockerfile
+    ports: ["8083:8083"]
+
+  validation-service:
+    build:
+      context: .
+      dockerfile: services/validation-service/Dockerfile
+    ports: ["8084:8084"]
+
+  ai-service:
+    build: ./services/ai-service
+    ports: ["8085:8085"]
+    environment:
+      SENTINELX_FIXTURE_MODE: "fixture"
+
+  frontend:
+    build: ./frontend
+    ports: ["5173:80"]
+    depends_on: [workspace-service, reasoning-service, artifact-service, ai-service, validation-service]
+
+volumes:
+  postgres-data:

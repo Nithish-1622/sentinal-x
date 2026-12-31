@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "domain": "automotive",
+  "components": [
+    {"id": "TCU", "type": "ecu", "trust_zone": "external_connected"},
+    {"id": "Gateway", "type": "ecu", "trust_zone": "vehicle_network"},
+    {"id": "DiagnosticECU", "type": "ecu", "trust_zone": "diagnostic"}
+  ],
+  "connections": [
+    {"id": "TCU_TO_GATEWAY", "from": "TCU", "to": "Gateway", "protocol": "CAN"},
+    {"id": "GATEWAY_TO_DIAGNOSTIC", "from": "Gateway", "to": "DiagnosticECU", "protocol": "CAN"}
+  ],
+  "constraints": [
+    {
+      "id": "C-DIAG-001",
+      "predicate": "authorization_enforced",
+      "target": "DiagnosticECU",
+      "declared_value": "SATISFIED",
+      "truth_state": "unknown",
+      "source_locator": "$.constraints[0]"
+    }
+  ]
+}
