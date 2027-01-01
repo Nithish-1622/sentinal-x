@@ -45,6 +45,39 @@ paths:
       responses:
         "200": { description: Persisted assessment }
         "404": { description: Assessment does not exist in this project }
+  /api/v1/projects/{projectId}/assessment-freshness:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: listAssessmentFreshness
+      description: >
+        Returns current or stale status for immutable assessment records. Stale
+        state is derived from append-only semantic snapshot-change events.
+      responses:
+        "200":
+          description: Project-scoped assessment freshness records
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  required:
+                    - assessment_id
+                    - snapshot_id
+                    - snapshot_digest
+                    - status
+                  properties:
+                    assessment_id: { type: string }
+                    snapshot_id: { type: string }
+                    snapshot_digest: { type: string }
+                    status: { type: string, enum: [current, stale] }
+                    superseded_by_snapshot_id: { type: [string, "null"] }
+                    superseded_by_snapshot_digest: { type: [string, "null"] }
+                    detected_at: { type: [string, "null"], format: date-time }
   /api/v1/projects/{projectId}/change-impact:
     parameters:
       - name: projectId
@@ -56,8 +89,9 @@ paths:
       description: >
         Re-analyzes base and current project snapshots and returns exact fact changes,
         before/after paths and findings, plus a conservative full synthetic oracle
-        test plan. The plan is not executed or approved, and prior assessment freshness
-        is not persisted or tracked.
+        test plan. The plan is not executed or approved. Digest changes append a
+        change event and mark base-snapshot assessments stale without modifying their
+        immutable result payloads.
       requestBody:
         required: true
         content:
@@ -89,6 +123,7 @@ paths:
                   - before_findings
                   - after_findings
                   - assessment_freshness_status
+                  - stale_assessments
                   - test_plan
                 properties:
                   project_id: { type: string }
@@ -102,7 +137,22 @@ paths:
                   after_paths: { type: array, items: { type: object } }
                   before_findings: { type: array, items: { type: object } }
                   after_findings: { type: array, items: { type: object } }
-                  assessment_freshness_status: { type: string, enum: [not_tracked] }
+                  assessment_freshness_status:
+                    type: string
+                    enum: [unchanged, no_prior_assessments, stale]
+                  stale_assessments:
+                    type: array
+                    items:
+                      type: object
+                      required: [assessment_id, snapshot_id, snapshot_digest, status]
+                      properties:
+                        assessment_id: { type: string }
+                        snapshot_id: { type: string }
+                        snapshot_digest: { type: string }
+                        status: { type: string, enum: [current, stale] }
+                        superseded_by_snapshot_id: { type: [string, "null"] }
+                        superseded_by_snapshot_digest: { type: [string, "null"] }
+                        detected_at: { type: [string, "null"], format: date-time }
                   test_plan:
                     type: object
                     required: [status, full_fallback_required, selected_case_ids, skipped_case_ids, selection_reason]

@@ -6,6 +6,7 @@ import com.sentinelx.reasoning.domain.AssuranceAssessmentService.ChangeImpactRes
 import com.sentinelx.reasoning.domain.AssuranceAssessmentService.WhatIfResult;
 import com.sentinelx.reasoning.domain.DeterministicAssuranceEngine;
 import com.sentinelx.reasoning.domain.ReasoningRepository;
+import com.sentinelx.reasoning.domain.ReasoningRepository.AssessmentFreshness;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
@@ -42,6 +43,11 @@ public class ReasoningController {
     @GetMapping("/projects/{projectId}/assessments")
     public List<DeterministicAssuranceEngine.Result> assessments(@PathVariable String projectId) {
         return repository.assessments(projectId);
+    }
+
+    @GetMapping("/projects/{projectId}/assessment-freshness")
+    public List<AssessmentFreshness> assessmentFreshness(@PathVariable String projectId) {
+        return repository.assessmentFreshness(projectId);
     }
 
     @GetMapping("/projects/{projectId}/assessments/{assessmentId}")

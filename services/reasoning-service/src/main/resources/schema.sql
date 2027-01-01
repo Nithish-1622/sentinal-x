@@ -11,6 +11,21 @@ CREATE TABLE IF NOT EXISTS assessments (
 CREATE INDEX IF NOT EXISTS idx_assessments_project_created
     ON assessments (project_id, created_at, id);
 
+CREATE TABLE IF NOT EXISTS snapshot_change_events (
+    id VARCHAR(36) PRIMARY KEY,
+    project_id VARCHAR(128) NOT NULL,
+    base_snapshot_id VARCHAR(128) NOT NULL,
+    base_snapshot_digest VARCHAR(80) NOT NULL,
+    current_snapshot_id VARCHAR(128) NOT NULL,
+    current_snapshot_digest VARCHAR(80) NOT NULL,
+    added_fact_count INTEGER NOT NULL,
+    removed_fact_count INTEGER NOT NULL,
+    detected_at VARCHAR(40) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_snapshot_changes_project_base
+    ON snapshot_change_events (project_id, base_snapshot_id, detected_at, id);
+
 CREATE TABLE IF NOT EXISTS reasoning_findings (
     id VARCHAR(128) NOT NULL,
     assessment_id VARCHAR(36) NOT NULL,

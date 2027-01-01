@@ -72,6 +72,25 @@ public class AssuranceAssessmentService {
                 .map(Map.Entry::getValue)
                 .toList();
 
+        boolean snapshotChanged = !baseInput.snapshot().canonicalDigest()
+                .equals(currentInput.snapshot().canonicalDigest());
+        if (snapshotChanged) {
+            repository.recordSnapshotChange(
+                    projectId,
+                    baseSnapshotId,
+                    baseInput.snapshot().canonicalDigest(),
+                    currentSnapshotId,
+                    currentInput.snapshot().canonicalDigest(),
+                    addedFacts.size(),
+                    removedFacts.size());
+        }
+        List<ReasoningRepository.AssessmentFreshness> staleAssessments = repository.assessmentFreshness(projectId).stream()
+                .filter(item -> item.snapshotId().equals(baseSnapshotId) && item.status().equals("stale"))
+                .toList();
+        String freshnessStatus = !staleAssessments.isEmpty()
+                ? "stale"
+                : snapshotChanged ? "no_prior_assessments" : "unchanged";
+
         return new ChangeImpactResult(
                 projectId,
                 baseSnapshotId,
@@ -84,7 +103,8 @@ public class AssuranceAssessmentService {
                 currentResult.paths(),
                 baseResult.findings(),
                 currentResult.findings(),
-                "not_tracked",
+                freshnessStatus,
+                staleAssessments,
                 new ConservativeTestPlan(
                         "planned_not_run",
                         true,
@@ -252,6 +272,7 @@ public class AssuranceAssessmentService {
             List<DeterministicAssuranceEngine.Finding> beforeFindings,
             List<DeterministicAssuranceEngine.Finding> afterFindings,
             String assessmentFreshnessStatus,
+            List<ReasoningRepository.AssessmentFreshness> staleAssessments,
             ConservativeTestPlan testPlan) { }
 
     public record WhatIfResult(
