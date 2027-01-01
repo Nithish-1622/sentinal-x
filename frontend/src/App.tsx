@@ -496,6 +496,8 @@ export default function App() {
   const [snapshot, setSnapshot] = useState<SnapshotResult | null>(null);
   const [assessment, setAssessment] = useState<AssessmentResult | null>(null);
   const [selectedArchitectureFact, setSelectedArchitectureFact] = useState<ExtractedFact | null>(null);
+  const [architectureSearch, setArchitectureSearch] = useState("");
+  const [architectureZone, setArchitectureZone] = useState("all");
   const [aiCapabilities, setAiCapabilities] = useState<AiCapabilities | null>(null);
   const [aiCapabilitiesError, setAiCapabilitiesError] = useState("");
   const [aiExternalConsent, setAiExternalConsent] = useState(false);
@@ -538,6 +540,8 @@ export default function App() {
     setSnapshot(null);
     setAssessment(null);
     setSelectedArchitectureFact(null);
+    setArchitectureSearch("");
+    setArchitectureZone("all");
     setAiProposal(null);
     setAiProposalError("");
     setAiExternalConsent(false);
@@ -635,6 +639,8 @@ export default function App() {
     setSnapshot(null);
     setAssessment(null);
     setSelectedArchitectureFact(null);
+    setArchitectureSearch("");
+    setArchitectureZone("all");
     setAiProposal(null);
     setAiProposalError("");
     setAiExternalConsent(false);
@@ -986,14 +992,29 @@ export default function App() {
   }
 
   const allArchitectureNodes = buildArchitectureNodes(extraction?.facts ?? []);
-  const architectureNodes = allArchitectureNodes.slice(0, 100);
+  const architectureZones = Array.from(new Set(
+    allArchitectureNodes.map((node) => node.zone).filter((zone): zone is string => Boolean(zone)),
+  )).sort((left, right) => left.localeCompare(right));
+  const normalizedArchitectureSearch = architectureSearch.trim().toLowerCase();
+  const matchingArchitectureNodes = allArchitectureNodes.filter(({ fact, zone }) =>
+    (architectureZone === "all" || zone === architectureZone)
+      && (!normalizedArchitectureSearch
+        || `${fact.subject} ${fact.object ?? ""} ${zone ?? ""}`.toLowerCase().includes(normalizedArchitectureSearch)));
+  const architectureNodes = matchingArchitectureNodes.slice(0, 100).map((node, index) => ({
+    ...node,
+    x: 100 + (index % 3) * 220,
+    y: 60 + Math.floor(index / 3) * 130,
+  }));
   const allArchitectureConnections = extraction?.facts
     .filter((fact) => fact.predicate === "communicates_with") ?? [];
-  const architectureConnections = allArchitectureConnections.slice(0, 250);
   const nodeById = new Map(architectureNodes.map((node) => [node.fact.subject, node]));
+  const connectionsInCurrentView = allArchitectureConnections.filter((fact) =>
+    fact.object && nodeById.has(fact.subject) && nodeById.has(fact.object));
+  const architectureConnections = connectionsInCurrentView.slice(0, 250);
   const graphHeight = Math.max(150, Math.ceil(architectureNodes.length / 3) * 130 + 20);
-  const drawnConnectionCount = architectureConnections.filter((fact) =>
-    fact.object && nodeById.has(fact.subject) && nodeById.has(fact.object)).length;
+  const knownComponentIds = new Set(allArchitectureNodes.map((node) => node.fact.subject));
+  const danglingConnectionCount = allArchitectureConnections.filter((fact) =>
+    !fact.object || !knownComponentIds.has(fact.subject) || !knownComponentIds.has(fact.object)).length;
 
   return (
     <main className="shell">
@@ -1228,8 +1249,36 @@ export default function App() {
             <section className="architecture-panel" aria-label="Architecture visualizer">
               <h4>Architecture visualizer</h4>
               <p>Components, trust zones, and connections shown here come only from extracted facts.</p>
+              <label htmlFor="architecture-search">Search components</label>
+              <input
+                id="architecture-search"
+                type="search"
+                value={architectureSearch}
+                onChange={(event) => {
+                  setArchitectureSearch(event.target.value);
+                  setSelectedArchitectureFact(null);
+                }}
+              />
+              <label htmlFor="architecture-zone">Filter by trust zone</label>
+              <select
+                id="architecture-zone"
+                value={architectureZone}
+                onChange={(event) => {
+                  setArchitectureZone(event.target.value);
+                  setSelectedArchitectureFact(null);
+                }}
+              >
+                <option value="all">All trust zones</option>
+                {architectureZones.map((zone) => <option key={zone} value={zone}>{zone}</option>)}
+              </select>
+              <p role="status">
+                Showing {architectureNodes.length} of {matchingArchitectureNodes.length} matching components
+                ({allArchitectureNodes.length} total).
+              </p>
               {architectureNodes.length === 0
-                ? <p>No component facts are available to draw.</p>
+                ? <p>{allArchitectureNodes.length
+                  ? "No components match the current search and trust-zone filters."
+                  : "No component facts are available to draw."}</p>
                 : <div className="architecture-canvas">
                   <svg
                     viewBox={`0 0 680 ${graphHeight}`}
@@ -1304,13 +1353,17 @@ export default function App() {
                     </g>)}
                   </svg>
                 </div>}
-              {architectureNodes.length < allArchitectureNodes.length
-                && <p role="status">Graph view capped at 100 of {allArchitectureNodes.length} components.</p>}
-              {allArchitectureConnections.length > drawnConnectionCount
+              {architectureNodes.length < matchingArchitectureNodes.length
                 && <p role="status">
-                  {allArchitectureConnections.length - drawnConnectionCount} connections are not drawn because
-                  an endpoint is missing or the graph view reached its limit.
+                  Graph view capped at 100 of {matchingArchitectureNodes.length} matching components.
                 </p>}
+              {connectionsInCurrentView.length > architectureConnections.length
+                && <p role="status">
+                  Graph view capped at 250 of {connectionsInCurrentView.length} connections in the current view.
+                </p>}
+              {danglingConnectionCount > 0 && <p role="status">
+                {danglingConnectionCount} connection facts have missing component endpoints and are not drawn.
+              </p>}
               {selectedArchitectureFact && <article aria-label="Selected architecture evidence">
                 <h5>{selectedArchitectureFact.predicate}: {selectedArchitectureFact.subject}</h5>
                 {selectedArchitectureFact.object && <p>Object: {selectedArchitectureFact.object}</p>}

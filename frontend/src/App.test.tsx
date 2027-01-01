@@ -176,6 +176,20 @@ describe("Sentinel-X Studio", () => {
     }, {
       assertion_kind: "static",
       evidence_level: "E3",
+      locator: "$.components[0].trust_zone",
+      object: "external_connected",
+      predicate: "trust_zone",
+      subject: "TCU",
+    }, {
+      assertion_kind: "static",
+      evidence_level: "E3",
+      locator: "$.components[1].trust_zone",
+      object: "diagnostic",
+      predicate: "trust_zone",
+      subject: "DiagnosticECU",
+    }, {
+      assertion_kind: "static",
+      evidence_level: "E3",
       locator: "$.connections[0]",
       object: "DiagnosticECU",
       predicate: "communicates_with",
@@ -363,6 +377,19 @@ describe("Sentinel-X Studio", () => {
       snapshot_id: "snapshot-1",
       authorization_overrides: [{ target: "DiagnosticECU", state: "SATISFIED" }],
     });
+    const trustZoneFilter = screen.getByLabelText("Filter by trust zone");
+    fireEvent.change(trustZoneFilter, { target: { value: "diagnostic" } });
+    expect(screen.getByRole("button", {
+      name: /Component DiagnosticECU in trust zone diagnostic/,
+    })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Component TCU in trust zone/ })).not.toBeInTheDocument();
+    fireEvent.change(trustZoneFilter, { target: { value: "all" } });
+    const componentSearch = screen.getByLabelText("Search components");
+    fireEvent.change(componentSearch, { target: { value: "tcu" } });
+    expect(screen.getByRole("button", { name: /Component TCU in trust zone external_connected/ }))
+      .toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Component DiagnosticECU in trust zone/ })).not.toBeInTheDocument();
+    fireEvent.change(componentSearch, { target: { value: "" } });
     fireEvent.keyDown(screen.getByRole("button", {
       name: "Connection TCU to DiagnosticECU; source $.connections[0]",
     }), { key: "Enter" });

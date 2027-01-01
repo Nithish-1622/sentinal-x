@@ -49,7 +49,8 @@ facts, retains UNKNOWN authorization unless implementation evidence exists,
 and persists the result in its own database. These are model-based candidate
 findings, not validated vulnerabilities or vehicle observations.
 The imported-fact view includes a bounded, keyboard-accessible topology graph;
-selecting a component or connection displays its source locator. Published
+search and trust-zone filters narrow the displayed components, and selecting a
+component or connection displays its source locator. Published
 snapshots can be exported as a versioned JSON envelope and re-imported for
 read-only validation; the browser checks the supported schema and canonical
 SHA-256 digest before previewing it. The Markdown assessment export is bound
