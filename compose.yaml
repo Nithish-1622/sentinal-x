@@ -35,6 +35,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/${WORKSPACE_DB:-sentinelx_workspace}
       SPRING_DATASOURCE_USERNAME: ${WORKSPACE_DB_USER:-sentinelx_workspace}
       SPRING_DATASOURCE_PASSWORD: ${WORKSPACE_DB_PASSWORD:-change-me-workspace-local-only}
+      SENTINELX_LOCAL_DEMO: "true"
     depends_on:
       postgres:
         condition: service_healthy

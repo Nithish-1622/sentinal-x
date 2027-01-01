@@ -58,9 +58,22 @@ paths:
         schema: { type: string }
     post:
       operationId: createReviewerApproval
-      description: Disabled until reviewer identity is authenticated; caller-supplied role claims are never accepted as approval.
+      description: Requires an authenticated reviewer identity and a trusted project membership; caller-supplied role claims are never accepted as approval.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [subject_kind, subject_digest, outcome]
+              properties:
+                subject_kind: { type: string, minLength: 1, maxLength: 80 }
+                subject_digest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
+                outcome: { type: string, enum: [approved, rejected] }
       responses:
-        "503": { description: Reviewer identity verification is not configured }
+        "401": { description: Authenticated reviewer identity is required }
+        "403": { description: Identity is not a trusted reviewer for the project }
+        "503": { description: Approval service or reviewer membership is unavailable }
         "410": { description: Project is archived }
         "404": { description: Project does not exist }
   /api/v1/projects/{projectId}/artifacts:
