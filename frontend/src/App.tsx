@@ -68,6 +68,62 @@ type SnapshotResult = {
   canonical_digest: string;
 };
 
+type StoredSnapshot = {
+  id: string;
+  project_id: string;
+  schema_version: string;
+  canonical_digest: string;
+  snapshot_payload: string;
+  status: string;
+  published_at: string;
+};
+
+type SnapshotPayload = {
+  source_artifact_hash: string;
+  facts: ExtractedFact[];
+  coverage_flags: string[];
+};
+
+const extractedFactFields = new Set([
+  "predicate",
+  "subject",
+  "object",
+  "locator",
+  "evidence_level",
+  "assertion_kind",
+  "declared_value",
+  "truth_state",
+]);
+const snapshotPayloadFields = new Set(["source_artifact_hash", "facts", "coverage_flags"]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isExtractedFact(value: unknown): value is ExtractedFact {
+  return isRecord(value)
+    && Object.keys(value).every((key) => extractedFactFields.has(key))
+    && typeof value.predicate === "string"
+    && typeof value.subject === "string"
+    && (typeof value.object === "string" || value.object === null)
+    && typeof value.locator === "string"
+    && typeof value.evidence_level === "string"
+    && typeof value.assertion_kind === "string"
+    && (value.declared_value === undefined || typeof value.declared_value === "string")
+    && (value.truth_state === undefined || typeof value.truth_state === "string");
+}
+
+function isSnapshotPayload(value: unknown): value is SnapshotPayload {
+  return isRecord(value)
+    && Object.keys(value).every((key) => snapshotPayloadFields.has(key))
+    && typeof value.source_artifact_hash === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(value.source_artifact_hash)
+    && Array.isArray(value.facts)
+    && value.facts.every(isExtractedFact)
+    && Array.isArray(value.coverage_flags)
+    && value.coverage_flags.every((flag) => typeof flag === "string");
+}
+
 type AssessmentResult = {
   id: string;
   snapshot_id: string;
@@ -112,6 +168,8 @@ export default function App() {
   const [runHistory, setRunHistory] = useState<RunResult[]>([]);
   const [historyBusy, setHistoryBusy] = useState(false);
   const [historyError, setHistoryError] = useState("");
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportError, setExportError] = useState("");
   const [variant, setVariant] = useState("missing_authorization");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -120,7 +178,7 @@ export default function App() {
   const [extraction, setExtraction] = useState<ExtractionResult | null>(null);
   const [snapshot, setSnapshot] = useState<SnapshotResult | null>(null);
   const [assessment, setAssessment] = useState<AssessmentResult | null>(null);
-  const projectChangeDisabled = projectBusy || importBusy || busy || historyBusy;
+  const projectChangeDisabled = projectBusy || importBusy || busy || historyBusy || exportBusy;
 
   function openProject(project: Project) {
     setProjectId(project.id);
@@ -133,6 +191,7 @@ export default function App() {
     setImportError("");
     setProjectError("");
     setHistoryError("");
+    setExportError("");
     setError("");
   }
 
@@ -210,6 +269,7 @@ export default function App() {
   async function importTopology(file: File) {
     setImportBusy(true);
     setImportError("");
+    setExportError("");
     setExtraction(null);
     setSnapshot(null);
     setAssessment(null);
@@ -264,6 +324,73 @@ export default function App() {
       setImportError(e instanceof Error ? e.message : "Unable to complete import and assessment.");
     } finally {
       setImportBusy(false);
+    }
+  }
+
+  async function exportCanonicalSnapshot() {
+    if (!snapshot) return;
+
+    setExportBusy(true);
+    setExportError("");
+    let objectUrl: string | null = null;
+    try {
+      const stored = await getJson<StoredSnapshot>(
+        `/api/workspace/projects/${encodeURIComponent(projectId)}/snapshots/${encodeURIComponent(snapshot.id)}`,
+      );
+      if (stored.id !== snapshot.id
+          || stored.project_id !== projectId
+          || stored.schema_version !== "1.0"
+          || stored.status !== "published"
+          || !/^sha256:[a-f0-9]{64}$/.test(stored.canonical_digest)
+          || !stored.published_at) {
+        throw new Error("The stored snapshot metadata is invalid or does not match this project.");
+      }
+
+      let payload: unknown;
+      try {
+        payload = JSON.parse(stored.snapshot_payload);
+      } catch {
+        throw new Error("The stored snapshot payload is not valid JSON.");
+      }
+      if (!isSnapshotPayload(payload)) {
+        throw new Error("The stored snapshot payload does not match the supported IR shape.");
+      }
+      const digest = await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(stored.snapshot_payload),
+      );
+      const digestHex = Array.from(new Uint8Array(digest),
+        (byte) => byte.toString(16).padStart(2, "0")).join("");
+      if (`sha256:${digestHex}` !== stored.canonical_digest) {
+        throw new Error("The stored snapshot payload does not match its canonical digest.");
+      }
+
+      const exportDocument = {
+        schema_version: stored.schema_version,
+        project_id: stored.project_id,
+        snapshot_id: stored.id,
+        canonical_digest: stored.canonical_digest,
+        published_at: stored.published_at,
+        payload,
+      };
+      const blob = new Blob([`${JSON.stringify(exportDocument, null, 2)}\n`], {
+        type: "application/json",
+      });
+      objectUrl = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = objectUrl;
+      link.download = `sentinelx-snapshot-${stored.id}.json`;
+      document.body.appendChild(link);
+      try {
+        link.click();
+      } finally {
+        link.remove();
+      }
+    } catch (e) {
+      setExportError(e instanceof Error ? e.message : "Unable to export the canonical snapshot.");
+    } finally {
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      setExportBusy(false);
     }
   }
 
@@ -372,7 +499,13 @@ export default function App() {
           {extraction && <>
             <p>Artifact SHA-256: <code>{extraction.content_hash}</code> ({extraction.byte_size} bytes)</p>
             <p>Extracted {extraction.facts.length} supported facts from <code>{extraction.logical_path}</code>.</p>
-            {snapshot && <p role="status">Snapshot published: <code>{snapshot.canonical_digest}</code></p>}
+            {snapshot && <>
+              <p role="status">Snapshot published: <code>{snapshot.canonical_digest}</code></p>
+              <button onClick={exportCanonicalSnapshot} disabled={exportBusy}>
+                {exportBusy ? "Preparing canonical IR..." : "Export canonical IR"}
+              </button>
+              {exportError && <p className="error" role="alert">{exportError}</p>}
+            </>}
             {assessment && <section aria-label="Snapshot assurance assessment">
               <h4>Deterministic assessment</h4>
               <p>Assessment <code>{assessment.id}</code> is bound to the published snapshot.</p>

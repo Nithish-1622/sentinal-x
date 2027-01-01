@@ -3,7 +3,7 @@
 | Gate | Status | Command | Result |
 |---|---|---|---|
 | G1 Reproducible build | IN_PROGRESS | Java package, locked Rust release build, frontend production build | Java and Rust package builds passed; frontend production build passed; Docker image builds and PostgreSQL runtime remain blocked by unavailable Linux engine |
-| G2 Contracts | IN_PROGRESS | `powershell -NoProfile -File scripts/test.ps1` | Previous baseline passed 52 tests before the approval-gate change. Post-change workspace controller tests pass (7); full regression count is unverified because the constrained JVM ran out of metaspace while entering reasoning-service tests. |
+| G2 Contracts | IN_PROGRESS | `powershell -NoProfile -File scripts/test.ps1` | Previous baseline passed 52 tests before the approval-gate change. Post-change workspace controller tests pass (7), frontend tests pass (6), and frontend build passes; full regression count is unverified because the constrained JVM ran out of metaspace while entering reasoning-service tests. |
 | G3 Evidence | IN_PROGRESS | `mvn -f services/reasoning-service/pom.xml test` | Assessment input is fetched from the workspace snapshot API, digest checked, provenance locators retained, and results persisted; no authorization assumption is promoted to implementation evidence |
 | G4 Ingestion | IN_PROGRESS | `cargo test --workspace --locked` | JSON hash, malformed input and topology fact tests |
 | G5 Reasoning | IN_PROGRESS | `mvn -f services/reasoning-service/pom.xml test` | 12 reasoning tests cover three-valued logic, static-vs-declared facts, bounded routes, pending-review obligation persistence and H2 storage; live cross-service/PostgreSQL test remains blocked by Docker |
@@ -27,6 +27,8 @@
 - Before the approval-gate change, `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test.ps1` — 52 tests passed: Java 21, Rust 23, frontend 6, Python 2; no failures or skips.
 - Post-change `mvn -f services/java/pom.xml -pl :workspace-service -Dtest=WorkspaceControllerTest -DforkCount=0 test` — 7 passed, 0 failures/errors/skips.
 - Post-change full Java suite with `-DforkCount=0` — workspace-service completed; reasoning-service could not finish because the constrained JVM raised `OutOfMemoryError: Metaspace`. No assertion failure was reported; combined regression status remains unverified pending available memory.
+- Post-change frontend `npm test` — 6 passed, including canonical snapshot export and digest-tampering rejection.
+- Post-change frontend `npm run build` — TypeScript check and Vite production build passed.
 - `mvn -f services/java/pom.xml package -DskipTests` — both Java service jars packaged.
 - `cargo build --release --locked -p artifact-service -p validation-service` — passed; changed Rust package formatting check passed.
 - `docker compose config -q` — passed. Container startup, Docker image builds, PostgreSQL integration and actual workspace-to-reasoning HTTP flow remain unverified because the Docker Linux engine is unavailable.

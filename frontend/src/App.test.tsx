@@ -2,7 +2,13 @@
 import "@testing-library/jest-dom/vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { webcrypto } from "node:crypto";
 import App from "./App";
+
+async function sha256(value: string) {
+  const digest = await webcrypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
 
 afterEach(() => {
   cleanup();
@@ -101,7 +107,7 @@ describe("Sentinel-X Studio", () => {
     expect(screen.queryByText("Example fixture finding F-0001")).not.toBeInTheDocument();
   });
 
-  it("uploads a JSON artifact, registers it, and publishes extracted facts", async () => {
+  it("uploads, publishes, and exports a digest-verified canonical snapshot", async () => {
     const extraction = {
       status: "completed",
       logical_path: "architecture.json",
@@ -118,6 +124,19 @@ describe("Sentinel-X Studio", () => {
         assertion_kind: "static",
       }],
     };
+    const snapshotPayload = JSON.stringify({
+      coverage_flags: [],
+      facts: [{
+        assertion_kind: "static",
+        evidence_level: "E3",
+        locator: "$.components[0]",
+        object: "ecu",
+        predicate: "component_present",
+        subject: "TCU",
+      }],
+      source_artifact_hash: `sha256:${"a".repeat(64)}`,
+    });
+    const snapshotDigest = `sha256:${await sha256(snapshotPayload)}`;
     const fetchMock = vi.fn()
       .mockResolvedValueOnce({ ok: true, json: async () => extraction })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ id: "artifact-1" }) })
@@ -162,7 +181,29 @@ describe("Sentinel-X Studio", () => {
           coverage_flags: [],
           search_complete: true,
         }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          id: "snapshot-1",
+          project_id: "demo-project",
+          schema_version: "1.0",
+          canonical_digest: snapshotDigest,
+          snapshot_payload: snapshotPayload,
+          status: "published",
+          published_at: "2027-01-01T00:00:00Z",
+        }),
       });
+    const createObjectUrl = vi.fn(() => "blob:canonical-ir");
+    const revokeObjectUrl = vi.fn();
+    vi.stubGlobal("URL", {
+      createObjectURL: createObjectUrl,
+      revokeObjectURL: revokeObjectUrl,
+    });
+    let downloadName = "";
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      downloadName = this.download;
+    });
     vi.stubGlobal("fetch", fetchMock);
     render(<App />);
 
@@ -180,6 +221,33 @@ describe("Sentinel-X Studio", () => {
     expect(fetchMock.mock.calls[3][0]).toBe("/api/reasoning/projects/demo-project/assessments");
     expect(JSON.parse(fetchMock.mock.calls[3][1].body as string)).toEqual({ snapshot_id: "snapshot-1" });
     expect(screen.getByText(/component_present: TCU/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Export canonical IR" }));
+    await waitFor(() => expect(downloadName).toBe("sentinelx-snapshot-snapshot-1.json"));
+    expect(fetchMock.mock.calls[4][0])
+      .toBe("/api/workspace/projects/demo-project/snapshots/snapshot-1");
+    expect(createObjectUrl).toHaveBeenCalledWith(expect.objectContaining({
+      type: "application/json",
+      size: expect.any(Number),
+    }));
+    expect(revokeObjectUrl).toHaveBeenCalledWith("blob:canonical-ir");
+
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        id: "snapshot-1",
+        project_id: "demo-project",
+        schema_version: "1.0",
+        canonical_digest: `sha256:${"0".repeat(64)}`,
+        snapshot_payload: snapshotPayload,
+        status: "published",
+        published_at: "2027-01-01T00:00:00Z",
+      }),
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Export canonical IR" }));
+    expect(await screen.findByRole("alert"))
+      .toHaveTextContent("The stored snapshot payload does not match its canonical digest.");
+    expect(createObjectUrl).toHaveBeenCalledTimes(1);
   });
 
   it("runs only the synthetic state-machine fixture and discloses unverified approval", async () => {
