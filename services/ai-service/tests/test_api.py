@@ -155,6 +155,32 @@ def test_openai_proposal_requires_per_request_consent():
     assert provider.calls == 0
 
 
+@pytest.mark.parametrize(
+    "sensitive_key",
+    ["api_key", "access-token", "privateKey", "clientSecret", "aws_access_key_id", "authorizationHeader"],
+)
+def test_openai_proposal_rejects_nested_sensitive_context(sensitive_key: str):
+    provider = StubOpenAIProvider()
+    application = create_app(settings=live_settings(), provider=provider)
+
+    with TestClient(application) as client:
+        response = client.post(
+            "/api/v1/projects/demo-project/ai/proposals",
+            json={
+                "kind": "threat",
+                "project_id": "demo-project",
+                "snapshot_id": "SNAP-DEMO",
+                "context": {"items": [{"metadata": {sensitive_key: "synthetic-secret-value"}}]},
+                "allow_external_processing": True,
+            },
+        )
+
+    assert response.status_code == 422
+    assert response.json()["detail"]["code"] == "SENSITIVE_CONTEXT_REJECTED"
+    assert "synthetic-secret-value" not in response.text
+    assert provider.calls == 0
+
+
 def test_openai_proposal_is_a_validated_non_authoritative_draft():
     provider = StubOpenAIProvider()
     application = create_app(settings=live_settings(), provider=provider)
