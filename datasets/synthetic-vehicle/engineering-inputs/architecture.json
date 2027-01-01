@@ -4,11 +4,19 @@
   "components": [
     {"id": "TCU", "type": "ecu", "trust_zone": "external_connected"},
     {"id": "Gateway", "type": "ecu", "trust_zone": "vehicle_network"},
-    {"id": "DiagnosticECU", "type": "ecu", "trust_zone": "diagnostic"}
+    {"id": "DiagnosticECU", "type": "ecu", "trust_zone": "diagnostic"},
+    {"id": "Infotainment", "type": "ecu", "trust_zone": "cabin_network"},
+    {"id": "BCM", "type": "ecu", "trust_zone": "body_network"},
+    {"id": "Powertrain", "type": "ecu", "trust_zone": "powertrain"},
+    {"id": "InstrumentCluster", "type": "ecu", "trust_zone": "cabin_network"}
   ],
   "connections": [
     {"id": "TCU_TO_GATEWAY", "from": "TCU", "to": "Gateway", "protocol": "CAN"},
-    {"id": "GATEWAY_TO_DIAGNOSTIC", "from": "Gateway", "to": "DiagnosticECU", "protocol": "CAN"}
+    {"id": "GATEWAY_TO_DIAGNOSTIC", "from": "Gateway", "to": "DiagnosticECU", "protocol": "CAN"},
+    {"id": "INFOTAINMENT_TO_GATEWAY", "from": "Infotainment", "to": "Gateway", "protocol": "CAN"},
+    {"id": "GATEWAY_TO_BCM", "from": "Gateway", "to": "BCM", "protocol": "CAN"},
+    {"id": "GATEWAY_TO_POWERTRAIN", "from": "Gateway", "to": "Powertrain", "protocol": "CAN"},
+    {"id": "GATEWAY_TO_CLUSTER", "from": "Gateway", "to": "InstrumentCluster", "protocol": "CAN"}
   ],
   "constraints": [
     {
