@@ -312,7 +312,16 @@ describe("Sentinel-X Studio", () => {
           after_paths: [{ id: "path-after", status: "blocked" }],
           before_findings: [{ id: "finding-before", target: "DiagnosticECU" }],
           after_findings: [],
-          assessment_freshness_status: "not_tracked",
+          assessment_freshness_status: "stale",
+          stale_assessments: [{
+            assessment_id: "assessment-old",
+            snapshot_id: "snapshot-old",
+            snapshot_digest: "sha256:base",
+            status: "stale",
+            superseded_by_snapshot_id: "snapshot-1",
+            superseded_by_snapshot_digest: "sha256:published",
+            detected_at: "2027-01-01T00:00:00Z",
+          }],
           test_plan: {
             status: "planned_not_run",
             full_fallback_required: true,
@@ -429,6 +438,9 @@ describe("Sentinel-X Studio", () => {
     });
     const changeImpactRegion = await screen.findByRole("region", { name: "Reasoning change impact" });
     expect(changeImpactRegion).toHaveTextContent("path-before — conditional");
+    expect(changeImpactRegion).toHaveTextContent("Assessment freshness: stale.");
+    expect(changeImpactRegion).toHaveTextContent("Prior assessments marked stale: 1.");
+    expect(changeImpactRegion).toHaveTextContent("assessment-old");
     expect(changeImpactRegion).toHaveTextContent("path-after — blocked");
     expect(changeImpactRegion).toHaveTextContent("finding-before — DiagnosticECU");
     expect(changeImpactRegion).toHaveTextContent("Status: planned, not run.");

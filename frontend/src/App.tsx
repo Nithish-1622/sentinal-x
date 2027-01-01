@@ -127,7 +127,16 @@ type ChangeImpact = {
   after_paths: Array<{ id: string; status: string }>;
   before_findings: Array<{ id: string; target: string }>;
   after_findings: Array<{ id: string; target: string }>;
-  assessment_freshness_status: "not_tracked";
+  assessment_freshness_status: "unchanged" | "no_prior_assessments" | "stale";
+  stale_assessments: Array<{
+    assessment_id: string;
+    snapshot_id: string;
+    snapshot_digest: string;
+    status: "current" | "stale";
+    superseded_by_snapshot_id: string | null;
+    superseded_by_snapshot_digest: string | null;
+    detected_at: string | null;
+  }>;
   test_plan: {
     status: "planned_not_run";
     full_fallback_required: true;
@@ -297,7 +306,18 @@ function isChangeImpact(value: unknown): value is ChangeImpact {
     && value.before_findings.every((item) => isSummary(item) && typeof item.target === "string")
     && Array.isArray(value.after_findings)
     && value.after_findings.every((item) => isSummary(item) && typeof item.target === "string")
-    && value.assessment_freshness_status === "not_tracked"
+    && (value.assessment_freshness_status === "unchanged"
+      || value.assessment_freshness_status === "no_prior_assessments"
+      || value.assessment_freshness_status === "stale")
+    && Array.isArray(value.stale_assessments)
+    && value.stale_assessments.every((item) => isRecord(item)
+      && typeof item.assessment_id === "string"
+      && typeof item.snapshot_id === "string"
+      && typeof item.snapshot_digest === "string"
+      && item.status === "stale"
+      && typeof item.superseded_by_snapshot_id === "string"
+      && typeof item.superseded_by_snapshot_digest === "string"
+      && typeof item.detected_at === "string")
     && isRecord(value.test_plan)
     && value.test_plan.status === "planned_not_run"
     && value.test_plan.full_fallback_required === true
@@ -1656,7 +1676,14 @@ export default function App() {
                   ))}</ul>
                   {changeImpact && <section aria-label="Reasoning change impact">
                     <h5>Before and after reasoning</h5>
-                    <p>Assessment freshness: not tracked.</p>
+                    <p>Assessment freshness: {changeImpact.assessment_freshness_status.replaceAll("_", " ")}.</p>
+                    <p>Prior assessments marked stale: {changeImpact.stale_assessments.length}.</p>
+                    <ul>{changeImpact.stale_assessments.map((item) => (
+                      <li key={item.assessment_id}>
+                        <code>{item.assessment_id}</code> for <code>{item.snapshot_id}</code>;
+                        superseded by <code>{item.superseded_by_snapshot_id}</code>
+                      </li>
+                    ))}</ul>
                     <h6>Paths before</h6>
                     <ul>{changeImpact.before_paths.map((path) =>
                       <li key={path.id}>{path.id} — {path.status}</li>)}</ul>

@@ -65,15 +65,16 @@ The assessment overview summarizes actual finding/risk-state counts, path
 statuses, pending-review obligations and coverage flags; cross-snapshot
 freshness is explicitly not tracked.
 The workspace API can compare two published snapshots in the same project and
-return digest-verified added/removed fact sets. It does not yet mark prior
-assessments stale, calculate reverse dependencies, or select impacted tests.
-The UI can display this fact-level comparison when an earlier snapshot exists,
-while labeling freshness tracking and test selection as unavailable.
+return digest-verified added/removed fact sets. The reasoning service re-analyzes
+both snapshots; when their canonical digests differ it appends a change event
+and reports assessments on the base snapshot as stale without modifying their
+immutable results, including when non-fact payload changes have unknown impact.
+The UI displays the stale assessment IDs.
 For the same comparison, the reasoning API also re-analyzes both snapshots and
 returns the before/after paths and findings plus a conservative full synthetic
 oracle test plan. The UI labels this plan "planned, not run"; no tests are
-executed, no assessment is persisted or invalidated, and reverse dependency
-coverage is unavailable.
+executed or approved, and reverse dependency coverage, selective test
+justification and approval invalidation are unavailable.
 Candidate paths also produce pending-review dual-oracle obligations; no
 reviewer identity or approval is inferred by the demo.
 The mitigation preview can temporarily assume authorization is satisfied for
