@@ -40,6 +40,14 @@ snapshot, derives bounded deterministic paths/findings from static topology
 facts, retains UNKNOWN authorization unless implementation evidence exists,
 and persists the result in its own database. These are model-based candidate
 findings, not validated vulnerabilities or vehicle observations.
+The imported-fact view includes a bounded, keyboard-accessible topology graph;
+selecting a component or connection displays its source locator. Published
+snapshots can be exported as a versioned JSON envelope and re-imported for
+read-only validation; the browser checks the supported schema and canonical
+SHA-256 digest before previewing it. The Markdown assessment export is bound
+to the current snapshot and reports actual findings, paths, obligations,
+diagnostics and limitations; simulator run observations remain in separate
+project run history and are not represented as included in that report.
 Candidate paths also produce pending-review dual-oracle obligations; no
 reviewer identity or approval is inferred by the demo.
 The validation service runs an in-process dual-oracle state machine against
@@ -50,6 +58,9 @@ history in the UI. Reviewer approval is explicitly marked unverified in this
 local demo.
 Only the documented JSON topology subset is extracted; other import formats
 remain unsupported.
+The bundled synthetic topology contains seven ECUs and is checked against its
+manifest. Independent 15–25 weakness/control labels and comparative research
+results are not yet available; the research evaluation remains blocked.
 
 Service ports:
 

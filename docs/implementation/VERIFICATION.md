@@ -29,7 +29,8 @@
 - Post-change full Java suite with `-DforkCount=0` — workspace-service completed; reasoning-service could not finish because the constrained JVM raised `OutOfMemoryError: Metaspace`. No assertion failure was reported; combined regression status remains unverified pending available memory.
 - Post-change frontend `npm test` — 6 passed, including snapshot import/export, digest-tampering rejection, architecture evidence selection and assessment report export.
 - Post-change frontend `npm run build` — TypeScript check and Vite production build passed.
-- GitHub Actions run #27 passed for commit `775150f` (canonical snapshot import); it does not include the current unpushed architecture-visualizer changes.
+- GitHub Actions run #27 passed for commit `775150f` (canonical snapshot import), and run #28 passed for commit `0126444` (architecture visualizer).
+- GitHub Actions run #29 passed for commit `b38b0af` (7-ECU dataset and consistency test), and run #30 passed for commit `83a9187` (Markdown assessment report).
 - `cargo fmt --check` — passed; `cargo test --workspace --locked` — 24 passed (artifact 10, simulator 5, validation 9).
 - `mvn -f services/java/pom.xml package -DskipTests` — both Java service jars packaged.
 - `cargo build --release --locked -p artifact-service -p validation-service` — passed; changed Rust package formatting check passed.
