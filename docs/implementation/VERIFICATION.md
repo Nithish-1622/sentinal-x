@@ -27,7 +27,7 @@
 - Before the approval-gate change, `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test.ps1` — 52 tests passed: Java 21, Rust 23, frontend 6, Python 2; no failures or skips.
 - Post-change `mvn -f services/java/pom.xml -pl :workspace-service -Dtest=WorkspaceControllerTest -DforkCount=0 test` — 7 passed, 0 failures/errors/skips.
 - Post-change full Java suite with `-DforkCount=0` — workspace-service completed; reasoning-service could not finish because the constrained JVM raised `OutOfMemoryError: Metaspace`. No assertion failure was reported; combined regression status remains unverified pending available memory.
-- Post-change frontend `npm test` — 6 passed, including canonical snapshot export and digest-tampering rejection.
+- Post-change frontend `npm test` — 6 passed, including snapshot import/export and digest-tampering rejection.
 - Post-change frontend `npm run build` — TypeScript check and Vite production build passed.
 - `mvn -f services/java/pom.xml package -DskipTests` — both Java service jars packaged.
 - `cargo build --release --locked -p artifact-service -p validation-service` — passed; changed Rust package formatting check passed.

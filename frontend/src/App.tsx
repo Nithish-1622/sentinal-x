@@ -84,6 +84,15 @@ type SnapshotPayload = {
   coverage_flags: string[];
 };
 
+type ImportedSnapshot = {
+  schema_version: string;
+  project_id: string;
+  snapshot_id: string;
+  canonical_digest: string;
+  published_at: string;
+  payload: SnapshotPayload;
+};
+
 const extractedFactFields = new Set([
   "predicate",
   "subject",
@@ -95,6 +104,14 @@ const extractedFactFields = new Set([
   "truth_state",
 ]);
 const snapshotPayloadFields = new Set(["source_artifact_hash", "facts", "coverage_flags"]);
+const importedSnapshotFields = new Set([
+  "schema_version",
+  "project_id",
+  "snapshot_id",
+  "canonical_digest",
+  "published_at",
+  "payload",
+]);
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -122,6 +139,59 @@ function isSnapshotPayload(value: unknown): value is SnapshotPayload {
     && value.facts.every(isExtractedFact)
     && Array.isArray(value.coverage_flags)
     && value.coverage_flags.every((flag) => typeof flag === "string");
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalJson).join(",")}]`;
+  }
+  if (isRecord(value)) {
+    const entries = Object.keys(value).sort()
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`);
+    return `{${entries.join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+async function sha256(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(value),
+  );
+  const digestHex = Array.from(new Uint8Array(digest),
+    (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `sha256:${digestHex}`;
+}
+
+function readFileText(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        resolve(reader.result);
+      } else {
+        reject(new Error("The selected file could not be read as text."));
+      }
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("The selected file could not be read."));
+    reader.onabort = () => reject(new Error("Reading the selected file was cancelled."));
+    reader.readAsText(file);
+  });
+}
+
+function isImportedSnapshot(value: unknown): value is ImportedSnapshot {
+  return isRecord(value)
+    && Object.keys(value).every((key) => importedSnapshotFields.has(key))
+    && value.schema_version === "1.0"
+    && typeof value.project_id === "string"
+    && value.project_id.length > 0
+    && typeof value.snapshot_id === "string"
+    && value.snapshot_id.length > 0
+    && typeof value.canonical_digest === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(value.canonical_digest)
+    && typeof value.published_at === "string"
+    && value.published_at.length > 0
+    && isSnapshotPayload(value.payload);
 }
 
 type AssessmentResult = {
@@ -175,10 +245,13 @@ export default function App() {
   const [error, setError] = useState("");
   const [importBusy, setImportBusy] = useState(false);
   const [importError, setImportError] = useState("");
+  const [irImportBusy, setIrImportBusy] = useState(false);
+  const [irImportError, setIrImportError] = useState("");
+  const [importedSnapshot, setImportedSnapshot] = useState<ImportedSnapshot | null>(null);
   const [extraction, setExtraction] = useState<ExtractionResult | null>(null);
   const [snapshot, setSnapshot] = useState<SnapshotResult | null>(null);
   const [assessment, setAssessment] = useState<AssessmentResult | null>(null);
-  const projectChangeDisabled = projectBusy || importBusy || busy || historyBusy || exportBusy;
+  const projectChangeDisabled = projectBusy || importBusy || irImportBusy || busy || historyBusy || exportBusy;
 
   function openProject(project: Project) {
     setProjectId(project.id);
@@ -192,6 +265,8 @@ export default function App() {
     setProjectError("");
     setHistoryError("");
     setExportError("");
+    setIrImportError("");
+    setImportedSnapshot(null);
     setError("");
   }
 
@@ -327,6 +402,40 @@ export default function App() {
     }
   }
 
+  async function importCanonicalSnapshot(file: File) {
+    setIrImportBusy(true);
+    setIrImportError("");
+    setImportedSnapshot(null);
+    try {
+      if (file.size === 0 || file.size > 1_000_000) {
+        throw new Error("Choose a non-empty exported IR JSON file no larger than 1,000,000 bytes.");
+      }
+      if (!file.name.toLowerCase().endsWith(".json")
+          || (file.type && file.type !== "application/json")) {
+        throw new Error("Only application/json files with a .json filename are supported.");
+      }
+
+      const fileText = await readFileText(file);
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(fileText);
+      } catch {
+        throw new Error("The selected file is not valid JSON.");
+      }
+      if (!isImportedSnapshot(parsed)) {
+        throw new Error("The selected file is not a supported Sentinel-X snapshot export.");
+      }
+      if (await sha256(canonicalJson(parsed.payload)) !== parsed.canonical_digest) {
+        throw new Error("The imported snapshot payload does not match its canonical digest.");
+      }
+      setImportedSnapshot(parsed);
+    } catch (e) {
+      setIrImportError(e instanceof Error ? e.message : "Unable to validate the imported snapshot.");
+    } finally {
+      setIrImportBusy(false);
+    }
+  }
+
   async function exportCanonicalSnapshot() {
     if (!snapshot) return;
 
@@ -355,13 +464,7 @@ export default function App() {
       if (!isSnapshotPayload(payload)) {
         throw new Error("The stored snapshot payload does not match the supported IR shape.");
       }
-      const digest = await crypto.subtle.digest(
-        "SHA-256",
-        new TextEncoder().encode(stored.snapshot_payload),
-      );
-      const digestHex = Array.from(new Uint8Array(digest),
-        (byte) => byte.toString(16).padStart(2, "0")).join("");
-      if (`sha256:${digestHex}` !== stored.canonical_digest) {
+      if (await sha256(stored.snapshot_payload) !== stored.canonical_digest) {
         throw new Error("The stored snapshot payload does not match its canonical digest.");
       }
 
@@ -496,6 +599,37 @@ export default function App() {
           />
           {importBusy && <p role="status">Extracting and publishing…</p>}
           {importError && <p className="error" role="alert">{importError}</p>}
+          <h4>Validate exported canonical IR</h4>
+          <p>Inspect a saved Sentinel-X snapshot without publishing or changing project data.</p>
+          <label htmlFor="ir-upload">Canonical IR JSON export</label>
+          <input
+            id="ir-upload"
+            type="file"
+            accept=".json,application/json"
+            disabled={irImportBusy}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void importCanonicalSnapshot(file);
+            }}
+          />
+          {irImportBusy && <p role="status">Validating exported snapshot…</p>}
+          {irImportError && <p className="error" role="alert">{irImportError}</p>}
+          {importedSnapshot && <section aria-label="Imported snapshot preview">
+            <h4>Validated read-only snapshot</h4>
+            <p>Schema {importedSnapshot.schema_version}; project <code>{importedSnapshot.project_id}</code>;
+              snapshot <code>{importedSnapshot.snapshot_id}</code>.</p>
+            <p>Canonical digest: <code>{importedSnapshot.canonical_digest}</code></p>
+            <p>This imported file is a preview only; it has not been published to the current project.</p>
+            <ul className="fact-list">
+              {importedSnapshot.payload.facts.map((fact, index) => (
+                <li key={`${fact.locator}-${index}`}>
+                  <code>{fact.locator}</code> — {fact.predicate}: {fact.subject}
+                  {fact.object ? ` → ${fact.object}` : ""} ({fact.evidence_level}, {fact.assertion_kind})
+                </li>
+              ))}
+            </ul>
+          </section>}
           {extraction && <>
             <p>Artifact SHA-256: <code>{extraction.content_hash}</code> ({extraction.byte_size} bytes)</p>
             <p>Extracted {extraction.facts.length} supported facts from <code>{extraction.logical_path}</code>.</p>

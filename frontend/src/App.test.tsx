@@ -248,6 +248,36 @@ describe("Sentinel-X Studio", () => {
     expect(await screen.findByRole("alert"))
       .toHaveTextContent("The stored snapshot payload does not match its canonical digest.");
     expect(createObjectUrl).toHaveBeenCalledTimes(1);
+
+    const snapshotEnvelope = {
+      schema_version: "1.0",
+      project_id: "demo-project",
+      snapshot_id: "snapshot-1",
+      canonical_digest: snapshotDigest,
+      published_at: "2027-01-01T00:00:00Z",
+      payload: JSON.parse(snapshotPayload),
+    };
+    fireEvent.change(screen.getByLabelText("Canonical IR JSON export"), {
+      target: {
+        files: [new File([JSON.stringify(snapshotEnvelope)], "snapshot.json", {
+          type: "application/json",
+        })],
+      },
+    });
+    expect(await screen.findByRole("region", { name: "Imported snapshot preview" }))
+      .toHaveTextContent("Validated read-only snapshot");
+
+    fireEvent.change(screen.getByLabelText("Canonical IR JSON export"), {
+      target: {
+        files: [new File([JSON.stringify({
+          ...snapshotEnvelope,
+          canonical_digest: `sha256:${"0".repeat(64)}`,
+        })], "tampered.json", { type: "application/json" })],
+      },
+    });
+    expect(await screen.findByText("The imported snapshot payload does not match its canonical digest."))
+      .toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Imported snapshot preview" })).not.toBeInTheDocument();
   });
 
   it("runs only the synthetic state-machine fixture and discloses unverified approval", async () => {
