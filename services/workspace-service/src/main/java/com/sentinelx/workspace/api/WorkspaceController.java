@@ -166,25 +166,10 @@ public class WorkspaceController {
     }
 
     @PostMapping("/projects/{projectId}/approvals")
-    public Map<String, Object> approve(@PathVariable String projectId,
-                                       @RequestBody Map<String, Object> body) {
+    public void approve(@PathVariable String projectId) {
         requireActiveProject(projectId);
-        if (!"reviewer".equals(body.get("role"))) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                    "Only a reviewer may approve test plans");
-        }
-        String id = UUID.randomUUID().toString();
-        String timestamp = Instant.now().toString();
-        jdbc.update("""
-                INSERT INTO approvals (id, project_id, actor, subject_kind, subject_digest, outcome, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                id, projectId, value(body, "actor", "unknown"), "test_plan",
-                value(body, "subject_digest", ""), "approved", timestamp);
-        return jdbc.queryForMap("""
-                SELECT id, project_id, actor, subject_kind, subject_digest, outcome, created_at AS timestamp
-                FROM approvals WHERE id = ?
-                """, id);
+        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                "Approval is disabled until reviewer identity is authenticated");
     }
 
     @GetMapping("/projects/{projectId}/overview")

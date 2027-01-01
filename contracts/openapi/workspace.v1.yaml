@@ -50,6 +50,19 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Project" }
         "404": { description: Project does not exist }
+  /api/v1/projects/{projectId}/approvals:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      operationId: createReviewerApproval
+      description: Disabled until reviewer identity is authenticated; caller-supplied role claims are never accepted as approval.
+      responses:
+        "503": { description: Reviewer identity verification is not configured }
+        "410": { description: Project is archived }
+        "404": { description: Project does not exist }
   /api/v1/projects/{projectId}/artifacts:
     parameters:
       - name: projectId

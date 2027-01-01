@@ -20,10 +20,14 @@ class WorkspaceControllerTest {
     }
 
     @Test
-    void rejectsApprovalWithoutReviewerRole() {
-        withController((controller, database) ->
-                assertThrows(org.springframework.web.server.ResponseStatusException.class,
-                        () -> controller.approve("demo-project", Map.of("role", "engineer"))));
+    void refusesApprovalsUntilReviewerIdentityIsAuthenticated() {
+        withController((controller, database) -> {
+            var error = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                    () -> controller.approve("demo-project"));
+            assertEquals(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, error.getStatusCode());
+            assertEquals(0L, new JdbcTemplate(database).queryForObject(
+                    "SELECT COUNT(*) FROM approvals WHERE project_id = ?", Long.class, "demo-project"));
+        });
     }
 
     @Test
@@ -61,16 +65,7 @@ class WorkspaceControllerTest {
     }
 
     @Test
-    void acceptsApprovalWithReviewerRole() {
-        withController((controller, database) -> {
-            var approval = controller.approve("demo-project",
-                    Map.of("role", "reviewer", "actor", "reviewer-1", "subject_digest", "abc"));
-            assertEquals("approved", approval.get("outcome"));
-        });
-    }
-
-    @Test
-    void persistsProjectArtifactsSnapshotsAndApprovalsAcrossControllerInstances() {
+    void persistsProjectArtifactsAndSnapshotsAcrossControllerInstances() {
         withController((controller, database) -> {
             Map<String, Object> project = controller.createProject(Map.of("name", "Persistence test"));
             String projectId = project.get("id").toString();
@@ -89,8 +84,6 @@ class WorkspaceControllerTest {
                     "storage_key", "projects/" + projectId + "/" + artifactHash,
                     "byte_size", 25));
             var publishedSnapshot = controller.publishSnapshot(projectId, Map.of("facts", List.of("synthetic")));
-            controller.approve(projectId, Map.of("role", "reviewer", "actor", "reviewer-1"));
-
             var restartedController = new WorkspaceController(new JdbcTemplate(database));
             assertEquals("Persistence test", restartedController.projects().stream()
                     .filter(item -> projectId.equals(item.get("id")))
@@ -104,7 +97,7 @@ class WorkspaceControllerTest {
                             .get("snapshot_payload"));
             assertEquals(1L, restartedController.overview(projectId).get("artifact_count"));
             assertNull(restartedController.overview(projectId).get("finding_count"));
-            assertEquals(1L, new JdbcTemplate(database).queryForObject(
+            assertEquals(0L, new JdbcTemplate(database).queryForObject(
                     "SELECT COUNT(*) FROM approvals WHERE project_id = ?", Long.class, projectId));
         });
     }
