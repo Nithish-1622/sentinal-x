@@ -150,7 +150,11 @@ describe("Sentinel-X Studio", () => {
       .mockResolvedValueOnce({ ok: true, json: async () => ({ id: "artifact-1" }) })
       .mockResolvedValueOnce({
         ok: true,
-        json: async () => ({ id: "snapshot-1", canonical_digest: "sha256:published" }),
+        json: async () => ({
+          id: "snapshot-1",
+          schema_version: "1.0",
+          canonical_digest: "sha256:published",
+        }),
       })
       .mockResolvedValueOnce({
         ok: true,
@@ -291,6 +295,13 @@ describe("Sentinel-X Studio", () => {
     expect(await screen.findByText("The imported snapshot payload does not match its canonical digest."))
       .toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Imported snapshot preview" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Export assurance report" }));
+    await waitFor(() => expect(downloadName).toBe("sentinelx-assurance-assessment-1.md"));
+    expect(createObjectUrl).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      type: "text/markdown",
+      size: expect.any(Number),
+    }));
   });
 
   it("runs only the synthetic state-machine fixture and discloses unverified approval", async () => {

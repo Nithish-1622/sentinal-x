@@ -72,6 +72,7 @@ type ExtractionResult = {
 
 type SnapshotResult = {
   id: string;
+  schema_version: string;
   canonical_digest: string;
 };
 
@@ -188,6 +189,29 @@ async function sha256(value: string): Promise<string> {
   return `sha256:${digestHex}`;
 }
 
+function downloadBlob(blob: Blob, filename: string): void {
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function markdownText(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/[\r\n]+/g, " ")
+    .replace(/[\\`*_{}\[\]()#+.!|~]/g, "\\$&");
+}
+
 function readFileText(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -265,6 +289,8 @@ export default function App() {
   const [historyError, setHistoryError] = useState("");
   const [exportBusy, setExportBusy] = useState(false);
   const [exportError, setExportError] = useState("");
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportError, setReportError] = useState("");
   const [variant, setVariant] = useState("missing_authorization");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -277,7 +303,8 @@ export default function App() {
   const [snapshot, setSnapshot] = useState<SnapshotResult | null>(null);
   const [assessment, setAssessment] = useState<AssessmentResult | null>(null);
   const [selectedArchitectureFact, setSelectedArchitectureFact] = useState<ExtractedFact | null>(null);
-  const projectChangeDisabled = projectBusy || importBusy || irImportBusy || busy || historyBusy || exportBusy;
+  const projectChangeDisabled = projectBusy || importBusy || irImportBusy
+    || busy || historyBusy || exportBusy || reportBusy;
 
   function openProject(project: Project) {
     setProjectId(project.id);
@@ -292,6 +319,7 @@ export default function App() {
     setProjectError("");
     setHistoryError("");
     setExportError("");
+    setReportError("");
     setIrImportError("");
     setImportedSnapshot(null);
     setError("");
@@ -469,7 +497,6 @@ export default function App() {
 
     setExportBusy(true);
     setExportError("");
-    let objectUrl: string | null = null;
     try {
       const stored = await getJson<StoredSnapshot>(
         `/api/workspace/projects/${encodeURIComponent(projectId)}/snapshots/${encodeURIComponent(snapshot.id)}`,
@@ -507,21 +534,107 @@ export default function App() {
       const blob = new Blob([`${JSON.stringify(exportDocument, null, 2)}\n`], {
         type: "application/json",
       });
-      objectUrl = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = objectUrl;
-      link.download = `sentinelx-snapshot-${stored.id}.json`;
-      document.body.appendChild(link);
-      try {
-        link.click();
-      } finally {
-        link.remove();
-      }
+      downloadBlob(blob, `sentinelx-snapshot-${stored.id}.json`);
     } catch (e) {
       setExportError(e instanceof Error ? e.message : "Unable to export the canonical snapshot.");
     } finally {
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
       setExportBusy(false);
+    }
+  }
+
+  async function exportAssuranceReport() {
+    if (!snapshot || !assessment) return;
+
+    setReportBusy(true);
+    setReportError("");
+    try {
+      if (assessment.snapshot_id !== snapshot.id
+          || assessment.snapshot_digest !== snapshot.canonical_digest
+          || snapshot.schema_version !== "1.0") {
+        throw new Error("Snapshot metadata is unsupported or the assessment does not match this snapshot.");
+      }
+
+      const lines = [
+        "# Sentinel-X assurance report",
+        "",
+        `- Report version: 1.0`,
+        `- Project: ${markdownText(projectName)} (${markdownText(projectId)})`,
+        `- Snapshot: ${markdownText(snapshot.id)}`,
+        `- Schema version: ${markdownText(snapshot.schema_version)}`,
+        `- Canonical digest: ${markdownText(snapshot.canonical_digest)}`,
+        `- Assessment: ${markdownText(assessment.id)}`,
+        `- Generated at: ${new Date().toISOString()}`,
+        "- Scope: synthetic logical analysis only; no real ECU, vehicle, or CAN hardware was tested.",
+        "",
+        "## Findings",
+        "",
+      ];
+      if (assessment.findings.length === 0) {
+        lines.push("No candidate findings were derived from the available facts.", "");
+      } else {
+        for (const finding of assessment.findings) {
+          lines.push(
+            `### ${markdownText(finding.title)}`,
+            "",
+            `- Classification: ${markdownText(finding.classification)}`,
+            `- Disposition: ${markdownText(finding.disposition)}`,
+            `- Risk state: ${markdownText(finding.risk_state)}`,
+            `- Evidence: ${finding.evidence.map(markdownText).join(", ") || "none"}`,
+            `- Missing evidence: ${finding.missing_evidence.map(markdownText).join(", ") || "none"}`,
+            "",
+          );
+        }
+      }
+      lines.push("## Attack paths", "");
+      if (assessment.paths.length === 0) {
+        lines.push("No external-to-diagnostic paths were derived.", "");
+      } else {
+        for (const path of assessment.paths) {
+          lines.push(
+            `### ${markdownText(path.goal)}`,
+            "",
+            `- Status: ${markdownText(path.status)}`,
+            `- Nodes: ${path.nodes.map(markdownText).join(" → ")}`,
+            `- Prerequisites: ${path.prerequisites.map((item) =>
+              `${markdownText(item.predicate)}=${markdownText(item.state)}`).join(", ") || "none"}`,
+            "",
+          );
+        }
+      }
+      lines.push("## Validation obligations", "");
+      if (assessment.obligations.length === 0) {
+        lines.push("No validation obligations were derived.", "");
+      } else {
+        for (const obligation of assessment.obligations) {
+          lines.push(
+            `### ${markdownText(obligation.id)}`,
+            "",
+            `- Property: ${markdownText(obligation.intended_property)}`,
+            `- Status: ${markdownText(obligation.status)}`,
+            `- Adversarial oracle: ${markdownText(obligation.adversarial_oracle)}`,
+            `- Benign oracle: ${markdownText(obligation.benign_oracle)}`,
+            `- Source evidence: ${obligation.evidence.map(markdownText).join(", ") || "none"}`,
+            "",
+          );
+        }
+      }
+      lines.push("## Analysis scope", "");
+      lines.push(`- Coverage flags: ${assessment.coverage_flags.map(markdownText).join(", ") || "none reported"}`);
+      lines.push(`- Path search complete: ${assessment.search_complete ? "yes" : "no"}`);
+      lines.push("- Results are limited to the uploaded artifact and the supported deterministic rules.");
+      lines.push("- Findings and paths do not establish exploitability or production-vehicle safety.");
+      lines.push("- Dynamic simulator run observations are not included; review project run history separately.");
+      const diagnostics = assessment.diagnostics.map((diagnostic) => `- ${markdownText(diagnostic)}`);
+      lines.push("", "## Diagnostics", "", ...(diagnostics.length ? diagnostics : ["No diagnostics reported."]));
+
+      downloadBlob(
+        new Blob([`${lines.join("\n")}\n`], { type: "text/markdown" }),
+        `sentinelx-assurance-${assessment.id}.md`,
+      );
+    } catch (e) {
+      setReportError(e instanceof Error ? e.message : "Unable to export the assurance report.");
+    } finally {
+      setReportBusy(false);
     }
   }
 
@@ -677,6 +790,10 @@ export default function App() {
                 {exportBusy ? "Preparing canonical IR..." : "Export canonical IR"}
               </button>
               {exportError && <p className="error" role="alert">{exportError}</p>}
+              {assessment && <button onClick={exportAssuranceReport} disabled={reportBusy}>
+                {reportBusy ? "Preparing assurance report..." : "Export assurance report"}
+              </button>}
+              {reportError && <p className="error" role="alert">{reportError}</p>}
             </>}
             {assessment && <section aria-label="Snapshot assurance assessment">
               <h4>Deterministic assessment</h4>

@@ -21,7 +21,7 @@ Statuses: NOT_STARTED / IN_PROGRESS / VERIFIED / BLOCKED.
 | SX-015 Redesigned deliverables | NOT_STARTED | |
 | SX-016 Incremental re-assurance | NOT_STARTED | |
 | SX-017 Copilot | NOT_STARTED | |
-| SX-018 Assurance and reports | IN_PROGRESS | Canonical snapshot JSON export is available with project/snapshot/version/digest metadata; dashboard, Markdown/HTML/PDF, SARIF, CSV and revised-artifact bundle exports remain incomplete |
+| SX-018 Assurance and reports | IN_PROGRESS | Exports a digest-verified canonical snapshot JSON envelope and a Markdown assessment report bound to the current snapshot/assessment, including findings, paths, obligations, diagnostics and explicit simulation limitations; dashboard, HTML/PDF, SARIF, CSV and revised-artifact bundle exports remain incomplete |
 | SX-019 Workflow/recovery | NOT_STARTED | |
 | SX-020 Security/operations | NOT_STARTED | |
 | SX-021 Research evaluation | IN_PROGRESS | Seven-ECU synthetic topology and supported behavior variants are consistency-tested; independent 15–25 weakness/control labels, baselines, metrics and research results remain blocked (`datasets/synthetic-vehicle/manifest.json`, `simulator/src/lib.rs`) |

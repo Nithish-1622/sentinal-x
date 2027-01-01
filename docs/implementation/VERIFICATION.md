@@ -11,7 +11,7 @@
 | G7 Mitigation | NOT_STARTED | | |
 | G8 Change impact | NOT_STARTED | | |
 | G9 Distribution | NOT_STARTED | | |
-| G10 UI | IN_PROGRESS | `Push-Location frontend; npm test; npm run build` | Component tests cover project workflows, upload/assessment, snapshot import/export, graph evidence selection and persisted run history; browser E2E and full accessibility verification remain incomplete |
+| G10 UI | IN_PROGRESS | `Push-Location frontend; npm test; npm run build` | Component tests cover project workflows, upload/assessment, snapshot import/export, assessment report export, graph evidence selection and persisted run history; browser E2E and full accessibility verification remain incomplete |
 | G11 Research | IN_PROGRESS | `cargo test --workspace --locked` | Synthetic topology and manifest consistency is tested; independent weakness/control ground truth and comparative evaluation remain blocked |
 | G12 Security | NOT_STARTED | | |
 
@@ -27,7 +27,7 @@
 - Before the approval-gate change, `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test.ps1` — 52 tests passed: Java 21, Rust 23, frontend 6, Python 2; no failures or skips.
 - Post-change `mvn -f services/java/pom.xml -pl :workspace-service -Dtest=WorkspaceControllerTest -DforkCount=0 test` — 7 passed, 0 failures/errors/skips.
 - Post-change full Java suite with `-DforkCount=0` — workspace-service completed; reasoning-service could not finish because the constrained JVM raised `OutOfMemoryError: Metaspace`. No assertion failure was reported; combined regression status remains unverified pending available memory.
-- Post-change frontend `npm test` — 6 passed, including snapshot import/export, digest-tampering rejection and architecture evidence selection.
+- Post-change frontend `npm test` — 6 passed, including snapshot import/export, digest-tampering rejection, architecture evidence selection and assessment report export.
 - Post-change frontend `npm run build` — TypeScript check and Vite production build passed.
 - GitHub Actions run #27 passed for commit `775150f` (canonical snapshot import); it does not include the current unpushed architecture-visualizer changes.
 - `cargo fmt --check` — passed; `cargo test --workspace --locked` — 24 passed (artifact 10, simulator 5, validation 9).
