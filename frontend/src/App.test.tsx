@@ -10,6 +10,74 @@ afterEach(() => {
 });
 
 describe("Sentinel-X Studio", () => {
+  it("loads and opens projects from the workspace API", async () => {
+    const run = {
+      run_id: "RUN-project-isolation",
+      adversarial_oracle: "PASS",
+      benign_oracle: "PASS",
+      overall: "PASS",
+      environment_profile: "logical-v1",
+      execution_kind: "synthetic_state_machine",
+      approval_verification: "not_verified",
+      trace: [],
+    };
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => run })
+      .mockResolvedValueOnce({ ok: true, json: async () => [run] })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => [
+          { id: "demo-project", name: "Synthetic Automotive Demo", domain: "automotive", scope: "" },
+          { id: "project-2", name: "Customer Fleet", domain: "automotive", scope: "fleet A" },
+        ],
+      });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Run synthetic test" }));
+    expect(await screen.findAllByText("RUN-project-isolation")).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh projects" }));
+    await screen.findByRole("option", { name: "Customer Fleet" });
+    fireEvent.change(screen.getByLabelText("Open project"), {
+      target: { value: "project-2" },
+    });
+
+    expect(screen.getByText("Project / project-2")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 2, name: "Customer Fleet" })).toBeInTheDocument();
+    expect(screen.queryByText("RUN-project-isolation")).not.toBeInTheDocument();
+    expect(screen.getByText("No run executed in this view.")).toBeInTheDocument();
+    expect(fetchMock.mock.calls[2][0]).toBe("/api/workspace/projects");
+  });
+
+  it("creates and opens a project from the workspace API", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        id: "new-project-id",
+        name: "New Project",
+        domain: "automotive",
+        scope: "",
+      }),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<App />);
+
+    fireEvent.change(screen.getByLabelText("New project name"), {
+      target: { value: "  New Project  " },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Create project" }));
+
+    expect(await screen.findByText("Project / new-project-id")).toBeInTheDocument();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/workspace/projects");
+    expect(JSON.parse(fetchMock.mock.calls[0][1].body as string)).toEqual({
+      name: "New Project",
+      domain: "automotive",
+      scope: "",
+    });
+  });
+
   it("labels the offline fixture and renders the dual oracle", () => {
     render(<App />);
     expect(screen.getByText("Fixture mode")).toBeInTheDocument();

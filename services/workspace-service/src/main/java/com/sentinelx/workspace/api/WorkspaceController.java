@@ -47,13 +47,19 @@ public class WorkspaceController {
 
     @PostMapping("/projects")
     public Map<String, Object> createProject(@RequestBody Map<String, Object> body) {
+        String name = projectText(body, "name", "", 255);
+        String domain = projectText(body, "domain", "automotive", 100);
+        String scope = projectText(body, "scope", "", 2000);
+        if (name.isBlank() || domain.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Project name and domain must not be blank");
+        }
         String id = UUID.randomUUID().toString();
         jdbc.update("""
                 INSERT INTO projects (id, name, domain, scope, project_role, archived_at, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                id, value(body, "name", "Untitled project"), value(body, "domain", "automotive"),
-                value(body, "scope", ""), "engineer", null, Instant.now().toString());
+                id, name, domain, scope, "engineer", null, Instant.now().toString());
         return jdbc.queryForMap("""
                 SELECT id, name, domain, scope, project_role AS role, archived_at FROM projects WHERE id = ?
                 """, id);
@@ -207,6 +213,23 @@ public class WorkspaceController {
     private static String value(Map<String, Object> body, String key, String fallback) {
         Object value = body.get(key);
         return value == null ? fallback : value.toString();
+    }
+
+    private static String projectText(Map<String, Object> body, String key, String fallback, int maxLength) {
+        Object value = body.get(key);
+        if (value == null) {
+            return fallback;
+        }
+        if (!(value instanceof String text)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Project " + key + " must be a string");
+        }
+        String normalized = text.trim();
+        if (normalized.length() > maxLength) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Project " + key + " exceeds its maximum length");
+        }
+        return normalized;
     }
 
     private static long artifactByteSize(Object value) {

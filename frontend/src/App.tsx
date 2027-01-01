@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Activity, FileSearch, ShieldAlert, TestTube2 } from "lucide-react";
 
 async function postJson<T>(url: string, body: object): Promise<T> {
@@ -31,6 +31,15 @@ type RunResult = {
     policy: string;
     decision: string;
   }>;
+};
+
+type Project = {
+  id: string;
+  name: string;
+  domain: string;
+  scope: string;
+  role?: string;
+  archived_at?: string | null;
 };
 
 type ExtractedFact = {
@@ -93,6 +102,12 @@ type AssessmentResult = {
 };
 
 export default function App() {
+  const [projectId, setProjectId] = useState("demo-project");
+  const [projectName, setProjectName] = useState("Synthetic Automotive Demo");
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectBusy, setProjectBusy] = useState(false);
+  const [projectError, setProjectError] = useState("");
+  const [newProjectName, setNewProjectName] = useState("");
   const [result, setResult] = useState<RunResult | null>(null);
   const [runHistory, setRunHistory] = useState<RunResult[]>([]);
   const [historyBusy, setHistoryBusy] = useState(false);
@@ -105,13 +120,60 @@ export default function App() {
   const [extraction, setExtraction] = useState<ExtractionResult | null>(null);
   const [snapshot, setSnapshot] = useState<SnapshotResult | null>(null);
   const [assessment, setAssessment] = useState<AssessmentResult | null>(null);
+  const projectChangeDisabled = projectBusy || importBusy || busy || historyBusy;
+
+  function openProject(project: Project) {
+    setProjectId(project.id);
+    setProjectName(project.name);
+    setExtraction(null);
+    setSnapshot(null);
+    setAssessment(null);
+    setResult(null);
+    setRunHistory([]);
+    setImportError("");
+    setProjectError("");
+    setHistoryError("");
+    setError("");
+  }
+
+  async function refreshProjects() {
+    setProjectBusy(true);
+    setProjectError("");
+    try {
+      setProjects(await getJson<Project[]>("/api/workspace/projects"));
+    } catch (e) {
+      setProjectError(e instanceof Error ? e.message : "Unable to load projects.");
+    } finally {
+      setProjectBusy(false);
+    }
+  }
+
+  async function createProject(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setProjectBusy(true);
+    setProjectError("");
+    try {
+      const project = await postJson<Project>("/api/workspace/projects", {
+        name: newProjectName.trim(),
+        domain: "automotive",
+        scope: "",
+      });
+      setProjects((current) => [project, ...current.filter(({ id }) => id !== project.id)]);
+      openProject(project);
+      setNewProjectName("");
+    } catch (e) {
+      setProjectError(e instanceof Error ? e.message : "Unable to create project.");
+    } finally {
+      setProjectBusy(false);
+    }
+  }
 
   async function refreshRunHistory() {
     setHistoryBusy(true);
     setHistoryError("");
     try {
       setRunHistory(await getJson<RunResult[]>(
-        "/api/validation/projects/demo-project/test-runs",
+        `/api/validation/projects/${encodeURIComponent(projectId)}/test-runs`,
       ));
     } catch (e) {
       setHistoryError(e instanceof Error ? e.message : "Unable to load persisted test runs.");
@@ -139,7 +201,7 @@ export default function App() {
         method: "POST",
         headers: {
           "Content-Type": "application/octet-stream",
-          "X-Project-Id": "demo-project",
+          "X-Project-Id": projectId,
           "X-Logical-Path": file.name,
           "X-Artifact-Kind": "application/json",
         },
@@ -153,7 +215,7 @@ export default function App() {
         return;
       }
 
-      await postJson("/api/workspace/projects/demo-project/artifacts", {
+      await postJson(`/api/workspace/projects/${encodeURIComponent(projectId)}/artifacts`, {
         logical_path: extracted.logical_path,
         kind: "application/json",
         content_hash: `sha256:${extracted.content_hash}`,
@@ -161,7 +223,7 @@ export default function App() {
         byte_size: extracted.byte_size,
       });
       const published = await postJson<SnapshotResult>(
-        "/api/workspace/projects/demo-project/snapshots",
+        `/api/workspace/projects/${encodeURIComponent(projectId)}/snapshots`,
         {
           source_artifact_hash: `sha256:${extracted.content_hash}`,
           facts: extracted.facts,
@@ -170,7 +232,7 @@ export default function App() {
       );
       setSnapshot(published);
       setAssessment(await postJson<AssessmentResult>(
-        "/api/reasoning/projects/demo-project/assessments",
+        `/api/reasoning/projects/${encodeURIComponent(projectId)}/assessments`,
         { snapshot_id: published.id },
       ));
     } catch (e) {
@@ -184,13 +246,16 @@ export default function App() {
     setBusy(true);
     setError("");
     try {
-      const run = await postJson<RunResult>("/api/validation/projects/demo-project/test-runs", {
+      const run = await postJson<RunResult>(
+        `/api/validation/projects/${encodeURIComponent(projectId)}/test-runs`,
+        {
         plan_digest: "sha256:" + "1".repeat(64),
         approval_digest: "sha256:" + "2".repeat(64),
         snapshot_digest: "sha256:" + "3".repeat(64),
         environment_digest: "sha256:" + "4".repeat(64),
         fixture_variant: variant,
-      });
+        },
+      );
       setResult(run);
       await refreshRunHistory();
     } catch (e) {
@@ -214,8 +279,43 @@ export default function App() {
       </aside>
       <section className="content">
         <header>
-          <div><p>Project / demo-project</p><h2>Synthetic Automotive Demo</h2></div>
+          <div><p>Project / {projectId}</p><h2>{projectName}</h2></div>
         </header>
+        <section className="import-panel" aria-label="Project management">
+          <h3>Projects</h3>
+          <button onClick={refreshProjects} disabled={projectBusy}>
+            {projectBusy ? "Loading projects..." : "Refresh projects"}
+          </button>
+          {projects.length > 0 && <label>Open project
+            <select
+              value={projectId}
+              disabled={projectChangeDisabled}
+              onChange={(event) => {
+                const project = projects.find(({ id }) => id === event.target.value);
+                if (project) openProject(project);
+              }}
+            >
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>{project.name}</option>
+              ))}
+            </select>
+          </label>}
+          <form onSubmit={(event) => { void createProject(event); }}>
+            <label htmlFor="new-project-name">New project name</label>
+            <input
+              id="new-project-name"
+              value={newProjectName}
+              maxLength={255}
+              required
+              disabled={projectChangeDisabled}
+              onChange={(event) => setNewProjectName(event.target.value)}
+            />
+            <button type="submit" disabled={projectChangeDisabled || !newProjectName.trim()}>
+              Create project
+            </button>
+          </form>
+          {projectError && <p className="error" role="alert">{projectError}</p>}
+        </section>
         <div className="banner">Simulation-only. No real ECU, CAN hardware or vehicle operations.</div>
         <section className="import-panel" aria-labelledby="import-title">
           <h3 id="import-title">Import topology JSON</h3>

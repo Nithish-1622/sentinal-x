@@ -27,6 +27,23 @@ class WorkspaceControllerTest {
     }
 
     @Test
+    void rejectsBlankOrOversizedProjectFields() {
+        withController((controller, database) -> {
+            var missing = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                    () -> controller.createProject(Map.of()));
+            assertEquals(org.springframework.http.HttpStatus.BAD_REQUEST, missing.getStatusCode());
+
+            var blank = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                    () -> controller.createProject(Map.of("name", "  ")));
+            assertEquals(org.springframework.http.HttpStatus.BAD_REQUEST, blank.getStatusCode());
+
+            var oversized = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                    () -> controller.createProject(Map.of("name", "p".repeat(256))));
+            assertEquals(org.springframework.http.HttpStatus.BAD_REQUEST, oversized.getStatusCode());
+        });
+    }
+
+    @Test
     void acceptsApprovalWithReviewerRole() {
         withController((controller, database) -> {
             var approval = controller.approve("demo-project",
