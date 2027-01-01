@@ -65,6 +65,18 @@ public class WorkspaceController {
                 """, id);
     }
 
+    @PostMapping("/projects/{projectId}/archive")
+    public Map<String, Object> archiveProject(@PathVariable String projectId) {
+        requireProject(projectId);
+        jdbc.update("""
+                UPDATE projects SET archived_at = COALESCE(archived_at, ?) WHERE id = ?
+                """, Instant.now().toString(), projectId);
+        return jdbc.queryForMap("""
+                SELECT id, name, domain, scope, project_role AS role, archived_at
+                FROM projects WHERE id = ?
+                """, projectId);
+    }
+
     @GetMapping("/projects/{projectId}/artifacts")
     public List<Map<String, Object>> artifacts(@PathVariable String projectId) {
         requireProject(projectId);
@@ -78,7 +90,7 @@ public class WorkspaceController {
     @PostMapping("/projects/{projectId}/artifacts")
     public Map<String, Object> registerArtifact(@PathVariable String projectId,
                                                 @RequestBody Map<String, Object> body) {
-        requireProject(projectId);
+        requireActiveProject(projectId);
         String storageKey = value(body, "storage_key", "");
         String storagePrefix = "projects/" + projectId + "/";
         String storedHash = storageKey.startsWith(storagePrefix)
@@ -134,7 +146,7 @@ public class WorkspaceController {
     @PostMapping("/projects/{projectId}/snapshots")
     public Map<String, Object> publishSnapshot(@PathVariable String projectId,
                                                @RequestBody Map<String, Object> body) {
-        requireProject(projectId);
+        requireActiveProject(projectId);
         String id = UUID.randomUUID().toString();
         String canonicalDigest = sha256Canonical(body);
         String snapshotPayload = canonicalJson(body);
@@ -156,7 +168,7 @@ public class WorkspaceController {
     @PostMapping("/projects/{projectId}/approvals")
     public Map<String, Object> approve(@PathVariable String projectId,
                                        @RequestBody Map<String, Object> body) {
-        requireProject(projectId);
+        requireActiveProject(projectId);
         if (!"reviewer".equals(body.get("role"))) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "Only a reviewer may approve test plans");
@@ -207,6 +219,16 @@ public class WorkspaceController {
                 Long.class, projectId);
         if (count == null || count == 0) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown project");
+        }
+    }
+
+    private void requireActiveProject(String projectId) {
+        requireProject(projectId);
+        Long count = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM projects WHERE id = ? AND archived_at IS NULL
+                """, Long.class, projectId);
+        if (count == null || count == 0) {
+            throw new ResponseStatusException(HttpStatus.GONE, "Project is archived");
         }
     }
 

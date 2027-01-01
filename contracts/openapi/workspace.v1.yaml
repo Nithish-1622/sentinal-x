@@ -34,6 +34,22 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Project" }
         "400": { description: Project fields are invalid }
+  /api/v1/projects/{projectId}/archive:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      operationId: archiveProject
+      description: Soft-archives a project without deleting its records. Repeated requests are idempotent.
+      responses:
+        "200":
+          description: Archived project
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Project" }
+        "404": { description: Project does not exist }
   /api/v1/projects/{projectId}/artifacts:
     parameters:
       - name: projectId
@@ -58,6 +74,7 @@ paths:
       responses:
         "200": { description: Stored artifact registered }
         "400": { description: Artifact reference is invalid or outside the project scope }
+        "410": { description: Project is archived }
   /api/v1/projects/{projectId}/snapshots:
     parameters:
       - name: projectId
@@ -79,6 +96,7 @@ paths:
                 coverage_flags: { type: array, items: { type: string } }
       responses:
         "200": { description: Immutable canonical snapshot published }
+        "410": { description: Project is archived }
   /api/v1/projects/{projectId}/snapshots/{snapshotId}:
     parameters:
       - name: projectId

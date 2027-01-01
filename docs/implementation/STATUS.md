@@ -9,7 +9,7 @@ Branch: dev-nith
 |---|---|---|
 | Repository governance | IN_PROGRESS | Branches, specifications and implementation documents |
 | Dependency inventory | IN_PROGRESS | Local tool inventory captured |
-| Workspace service | IN_PROGRESS | Validated project creation/listing plus JDBC-backed project/artifact/snapshot/approval records, stored canonical payloads, project-scoped snapshot retrieval and truthful UNKNOWN overview counts; 8 tests |
+| Workspace service | IN_PROGRESS | Validated project create/list, idempotent soft-archive, archived-write protection, JDBC-backed artifact/snapshot records and truthful UNKNOWN overview counts; 9 tests |
 | Reasoning service | IN_PROGRESS | Deterministic bounded paths, candidate findings and pending-review obligations derived from digest-checked snapshots; service-owned JDBC persistence and explicit UNKNOWN authorization; 12 tests |
 | Artifact service | IN_PROGRESS | 1 MB bounded raw JSON upload, exact-byte SHA-256, project-scoped immutable file store and extraction diagnostics; 10 tests |
 | AI service | VERIFIED | Offline fixture service and 2 pytest tests |

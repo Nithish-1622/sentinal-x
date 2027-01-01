@@ -140,9 +140,34 @@ export default function App() {
     setProjectBusy(true);
     setProjectError("");
     try {
-      setProjects(await getJson<Project[]>("/api/workspace/projects"));
+      const activeProjects = (await getJson<Project[]>("/api/workspace/projects"))
+        .filter((project) => !project.archived_at);
+      setProjects(activeProjects);
+      if (!activeProjects.some((project) => project.id === projectId) && activeProjects[0]) {
+        openProject(activeProjects[0]);
+      }
     } catch (e) {
       setProjectError(e instanceof Error ? e.message : "Unable to load projects.");
+    } finally {
+      setProjectBusy(false);
+    }
+  }
+
+  async function archiveCurrentProject() {
+    setProjectBusy(true);
+    setProjectError("");
+    try {
+      await postJson<Project>(
+        `/api/workspace/projects/${encodeURIComponent(projectId)}/archive`,
+        {},
+      );
+      const remaining = projects.filter((project) => project.id !== projectId);
+      setProjects(remaining);
+      if (remaining[0]) {
+        openProject(remaining[0]);
+      }
+    } catch (e) {
+      setProjectError(e instanceof Error ? e.message : "Unable to archive project.");
     } finally {
       setProjectBusy(false);
     }
@@ -286,6 +311,16 @@ export default function App() {
           <button onClick={refreshProjects} disabled={projectBusy}>
             {projectBusy ? "Loading projects..." : "Refresh projects"}
           </button>
+          <button
+            onClick={archiveCurrentProject}
+            disabled={projectChangeDisabled
+              || projects.length < 2
+              || !projects.some((project) => project.id === projectId)}
+          >
+            Archive current project
+          </button>
+          {projects.length === 1 && projects[0].id === projectId
+            && <p>Create another project before archiving the last active project.</p>}
           {projects.length > 0 && <label>Open project
             <select
               value={projectId}

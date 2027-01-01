@@ -11,6 +11,12 @@ afterEach(() => {
 
 describe("Sentinel-X Studio", () => {
   it("loads and opens projects from the workspace API", async () => {
+    const project = {
+      id: "project-2",
+      name: "Customer Fleet",
+      domain: "automotive",
+      scope: "fleet A",
+    };
     const run = {
       run_id: "RUN-project-isolation",
       adversarial_oracle: "PASS",
@@ -28,8 +34,12 @@ describe("Sentinel-X Studio", () => {
         ok: true,
         json: async () => [
           { id: "demo-project", name: "Synthetic Automotive Demo", domain: "automotive", scope: "" },
-          { id: "project-2", name: "Customer Fleet", domain: "automotive", scope: "fleet A" },
+          project,
         ],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({ ...project, archived_at: "2027-01-01T00:00:00Z" }),
       });
     vi.stubGlobal("fetch", fetchMock);
     render(<App />);
@@ -48,6 +58,11 @@ describe("Sentinel-X Studio", () => {
     expect(screen.queryByText("RUN-project-isolation")).not.toBeInTheDocument();
     expect(screen.getByText("No run executed in this view.")).toBeInTheDocument();
     expect(fetchMock.mock.calls[2][0]).toBe("/api/workspace/projects");
+
+    fireEvent.click(screen.getByRole("button", { name: "Archive current project" }));
+    expect(await screen.findByText("Project / demo-project")).toBeInTheDocument();
+    expect(fetchMock.mock.calls[3][0]).toBe("/api/workspace/projects/project-2/archive");
+    expect(fetchMock.mock.calls[3][1].method).toBe("POST");
   });
 
   it("creates and opens a project from the workspace API", async () => {

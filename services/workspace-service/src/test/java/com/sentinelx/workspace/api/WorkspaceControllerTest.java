@@ -44,6 +44,23 @@ class WorkspaceControllerTest {
     }
 
     @Test
+    void archivesProjectsIdempotentlyAndPreservesReadAccess() {
+        withController((controller, database) -> {
+            String projectId = controller.createProject(Map.of("name", "Archive test"))
+                    .get("id").toString();
+            var first = controller.archiveProject(projectId);
+            var second = controller.archiveProject(projectId);
+
+            assertNotNull(first.get("archived_at"));
+            assertEquals(first.get("archived_at"), second.get("archived_at"));
+            assertTrue(controller.artifacts(projectId).isEmpty());
+            var error = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                    () -> controller.registerArtifact(projectId, Map.of()));
+            assertEquals(org.springframework.http.HttpStatus.GONE, error.getStatusCode());
+        });
+    }
+
+    @Test
     void acceptsApprovalWithReviewerRole() {
         withController((controller, database) -> {
             var approval = controller.approve("demo-project",

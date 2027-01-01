@@ -4,7 +4,7 @@ Statuses: NOT_STARTED / IN_PROGRESS / VERIFIED / BLOCKED.
 
 | Requirement | Status | Implementation / test evidence |
 |---|---|---|
-| SX-001 Workspace | IN_PROGRESS | Validated project creation, listing and UI open/switch; project/artifact/snapshot/approval records and controller-recreation tests (`services/workspace-service/src/main/java/com/sentinelx/workspace/api/WorkspaceController.java`, `services/workspace-service/src/main/resources/schema.sql`, `services/workspace-service/src/test/java/com/sentinelx/workspace/api/WorkspaceControllerTest.java`); archive, membership/auth and PostgreSQL runtime remain incomplete |
+| SX-001 Workspace | IN_PROGRESS | Validated project creation/listing, UI open/switch and soft-archive; archived projects retain readable records but reject writes; membership/auth and PostgreSQL runtime remain incomplete (`services/workspace-service/src/main/java/com/sentinelx/workspace/api/WorkspaceController.java`, `services/workspace-service/src/test/java/com/sentinelx/workspace/api/WorkspaceControllerTest.java`) |
 | SX-002 Artifact ingestion | IN_PROGRESS | Raw byte upload capped at 1 MB, project-scoped content-addressed file storage, original-byte hash verification and Compose volume (`services/artifact-service/src/main.rs`, `compose.yaml`); HTTP/OpenAPI contract in `contracts/openapi/artifact.v1.yaml` |
 | SX-003 Extraction | IN_PROGRESS | JSON topology component/connection/trust-zone facts with JSONPath-style locators, E3 provenance, declared-control UNKNOWN state, invalid-input diagnostics and exact-byte storage; 10 artifact-service tests |
 | SX-004 IR Studio | NOT_STARTED | |
