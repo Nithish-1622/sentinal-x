@@ -2,7 +2,7 @@ name: Sentinel-X CI
 
 on:
   pull_request:
-    branches: [pre-prod, main]
+    branches: [dev-nith, pre-prod, main]
   push:
     branches: [dev-nith]
 
