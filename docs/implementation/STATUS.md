@@ -27,19 +27,19 @@ Branch: dev-R (based on origin/main at b806204)
 - Node.js: 24.11.1; npm: 11.6.2. The Node 24 major matches CI, but the exact supported patch is not selected.
 - Python: 3.13.14; `.python-version` selects 3.13 and the locked AI environment sync and tests pass on this version. The technical-spec 3.14.11 seed remains a release compatibility item.
 - uv: 0.14.0 installed and verified; it matches CI and the AI Dockerfile, and `uv sync --locked` passed. This repository pin supersedes the technical-spec seed 0.13.9.
-- Rust/Cargo: rustc/cargo 1.101.0 are usable with rustup state on `D:\rust-toolchains`; repository and CI pin is 1.101.0, superseding the technical-spec seed 1.100.0. Native compilation is blocked by missing MSVC `link.exe`; MinGW 6.3.1 and llvm-mingw UCRT link attempts did not provide a compatible Rust GNU environment.
+- Rust/Cargo: rustc/cargo 1.101.0 are verified with rustup state on `D:\rust-toolchains` and Visual Studio 2022 Build Tools under `D:\Tools\VS2022`. Repository and CI pin is 1.101.0, superseding the technical-spec seed 1.100.0.
 - LLVM/Clang: not found; technical-spec candidate is 21.1.8 and is needed for native C/C++ integration work.
-- GNU Make: not found; deferred while local verification uses the existing PowerShell scripts.
+- GNU Make: not found; winget GNU Make 3.81 provisioning stalled and did not register `make` on PATH. Local verification uses PowerShell scripts.
 - Docker: 29.4.3; Compose: v5.1.3. The Docker Desktop Linux engine is not running.
 - Host: Windows 11; Linux vcan requires a separate suitable Linux runner.
 
 ## Release blockers
 
 - Exact OCI image digests and full package/security scan results are not yet resolved. The frontend lockfile install audit reported zero vulnerabilities.
-- Rust/Cargo 1.101.0 is provisioned under `D:\rust-toolchains`, but native workspace tests are blocked locally by missing MSVC `link.exe` and incompatible GNU linker environments. The actual repository pin is 1.101.0, not the technical-spec 1.100.0 seed.
+- Rust/Cargo 1.101.0 is verified locally under MSVC. Docker Linux engine and Linux vcan integration remain blocked for container/native profile verification.
 - The AI service is verified on Python 3.13.14 with uv 0.14.0 and the locked environment; Python 3.14.11 compatibility remains unverified for the release baseline.
 - Local Java verification used Oracle JDK 21.0.9 rather than CI's Temurin JDK 21; this is recorded as a toolchain parity limitation, not a local test failure.
-- GNU Make is deferred per the handoff; use PowerShell scripts for local checks. Clang 21.1.8 is only needed for native C/C++ integration work.
+- GNU Make remains unprovisioned: the GNU Make 3.81 winget installer stalled and `make` is not on PATH; use PowerShell scripts for local checks. Clang 21.1.8 is only needed for native C/C++ integration work.
 - Linux vcan native execution is unavailable on this Windows host; provision a suitable isolated Linux runner/profile.
 - Research-evaluation dataset is BLOCKED: the fixture has seven ECUs and three implemented behavior variants, but no independently labeled 15–25 weakness/control cases or comparative benchmark results.
 - Docker Compose could not start because the Docker Desktop Linux engine was unavailable.
