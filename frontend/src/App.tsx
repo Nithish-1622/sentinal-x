@@ -127,6 +127,12 @@ type ExtractionResult = {
   facts: ExtractedFact[];
 };
 
+type SourceArtifact = {
+  logical_path: string;
+  content_hash: string;
+  byte_size: number;
+};
+
 type RevisionProposal = {
   proposal_id: string;
   status: "draft";
@@ -207,6 +213,7 @@ type SnapshotPayload = {
   source_artifact_hash: string;
   facts: ExtractedFact[];
   coverage_flags: string[];
+  source_artifacts?: SourceArtifact[];
 };
 
 type ImportedSnapshot = {
@@ -228,7 +235,12 @@ const extractedFactFields = new Set([
   "declared_value",
   "truth_state",
 ]);
-const snapshotPayloadFields = new Set(["source_artifact_hash", "facts", "coverage_flags"]);
+const snapshotPayloadFields = new Set([
+  "source_artifact_hash",
+  "facts",
+  "coverage_flags",
+  "source_artifacts",
+]);
 const importedSnapshotFields = new Set([
   "schema_version",
   "project_id",
@@ -348,6 +360,39 @@ function isExtractedFact(value: unknown): value is ExtractedFact {
     && typeof value.assertion_kind === "string"
     && (value.declared_value === undefined || typeof value.declared_value === "string")
     && (value.truth_state === undefined || typeof value.truth_state === "string");
+}
+
+function isSourceArtifact(value: unknown): value is SourceArtifact {
+  return isRecord(value)
+    && Object.keys(value).every((key) => ["logical_path", "content_hash", "byte_size"].includes(key))
+    && typeof value.logical_path === "string"
+    && value.logical_path.length > 0
+    && value.logical_path.length <= 255
+    && typeof value.content_hash === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(value.content_hash)
+    && typeof value.byte_size === "number"
+    && Number.isInteger(value.byte_size)
+    && value.byte_size > 0
+    && value.byte_size <= 1_000_000;
+}
+
+function isExtractionResult(value: unknown): value is ExtractionResult {
+  return isRecord(value)
+    && (value.status === "completed" || value.status === "failed")
+    && typeof value.logical_path === "string"
+    && value.logical_path.length > 0
+    && typeof value.content_hash === "string"
+    && /^[a-f0-9]{64}$/.test(value.content_hash)
+    && typeof value.storage_key === "string"
+    && value.storage_key.length > 0
+    && typeof value.byte_size === "number"
+    && Number.isInteger(value.byte_size)
+    && value.byte_size > 0
+    && value.byte_size <= 1_000_000
+    && Array.isArray(value.diagnostics)
+    && value.diagnostics.every((item) => typeof item === "string")
+    && Array.isArray(value.facts)
+    && value.facts.every(isExtractedFact);
 }
 
 function isStoredSnapshot(value: unknown): value is StoredSnapshot {
@@ -471,7 +516,12 @@ function isSnapshotPayload(value: unknown): value is SnapshotPayload {
     && Array.isArray(value.facts)
     && value.facts.every(isExtractedFact)
     && Array.isArray(value.coverage_flags)
-    && value.coverage_flags.every((flag) => typeof flag === "string");
+    && value.coverage_flags.every((flag) => typeof flag === "string")
+    && (value.source_artifacts === undefined
+      || (Array.isArray(value.source_artifacts)
+        && value.source_artifacts.length > 0
+        && value.source_artifacts.length <= 10
+        && value.source_artifacts.every(isSourceArtifact)));
 }
 
 function canonicalJson(value: unknown): string {
@@ -494,6 +544,27 @@ async function sha256(value: string): Promise<string> {
   const digestHex = Array.from(new Uint8Array(digest),
     (byte) => byte.toString(16).padStart(2, "0")).join("");
   return `sha256:${digestHex}`;
+}
+
+async function sourceManifestMatches(payload: SnapshotPayload): Promise<boolean> {
+  if (!payload.source_artifacts) return true;
+  const paths = new Set<string>();
+  let totalBytes = 0;
+  for (let index = 0; index < payload.source_artifacts.length; index += 1) {
+    const artifact = payload.source_artifacts[index];
+    const pathKey = artifact.logical_path.toLowerCase();
+    if (paths.has(pathKey)
+        || (index > 0 && payload.source_artifacts[index - 1].logical_path >= artifact.logical_path)) {
+      return false;
+    }
+    paths.add(pathKey);
+    totalBytes += artifact.byte_size;
+  }
+  if (totalBytes > 5_000_000) return false;
+  if (payload.source_artifacts.length === 1) {
+    return payload.source_artifacts[0].content_hash === payload.source_artifact_hash;
+  }
+  return await sha256(canonicalJson(payload.source_artifacts)) === payload.source_artifact_hash;
 }
 
 function downloadBlob(blob: Blob, filename: string): void {
@@ -845,6 +916,7 @@ export default function App() {
   const [irImportError, setIrImportError] = useState("");
   const [importedSnapshot, setImportedSnapshot] = useState<ImportedSnapshot | null>(null);
   const [extraction, setExtraction] = useState<ExtractionResult | null>(null);
+  const [sourceArtifacts, setSourceArtifacts] = useState<SourceArtifact[]>([]);
   const [snapshot, setSnapshot] = useState<SnapshotResult | null>(null);
   const [snapshotHistory, setSnapshotHistory] = useState<StoredSnapshot[]>([]);
   const [diffBaseSnapshotId, setDiffBaseSnapshotId] = useState("");
@@ -899,6 +971,7 @@ export default function App() {
     setProjectId(project.id);
     setProjectName(project.name);
     setExtraction(null);
+    setSourceArtifacts([]);
     setSnapshot(null);
     setSnapshotHistory([]);
     setDiffBaseSnapshotId("");
@@ -1088,12 +1161,13 @@ export default function App() {
     }
   }
 
-  async function importTopology(file: File) {
+  async function importTopology(files: File[]) {
     setImportBusy(true);
     setUploadProgress(0);
     setImportError("");
     setExportError("");
     setExtraction(null);
+    setSourceArtifacts([]);
     setSnapshot(null);
     setSnapshotDiff(null);
     setChangeImpact(null);
@@ -1112,36 +1186,85 @@ export default function App() {
     setCsvError("");
     setHtmlReportError("");
     try {
-      if (file.size === 0 || file.size > 1_000_000) {
-        throw new Error("Choose a non-empty JSON artifact no larger than 1,000,000 bytes.");
+      if (files.length === 0 || files.length > 10) {
+        throw new Error("Choose between one and ten JSON artifacts.");
       }
-      if (!file.name.toLowerCase().endsWith(".json")
-          || (file.type && file.type !== "application/json")) {
-        throw new Error("Only application/json files with a .json filename are supported.");
+      const totalBytes = files.reduce((total, file) => total + file.size, 0);
+      if (totalBytes > 5_000_000) {
+        throw new Error("The combined JSON artifact size cannot exceed 5,000,000 bytes.");
+      }
+      const paths = new Set<string>();
+      for (const file of files) {
+        const pathKey = file.name.toLowerCase();
+        if (file.size === 0 || file.size > 1_000_000) {
+          throw new Error(`${file.name}: each artifact must be non-empty and no larger than 1,000,000 bytes.`);
+        }
+        if (!file.name.toLowerCase().endsWith(".json")
+            || (file.type && file.type !== "application/json")) {
+          throw new Error(`${file.name}: only application/json files with a .json filename are supported.`);
+        }
+        if (paths.has(pathKey)) {
+          throw new Error(`${file.name}: duplicate logical filenames are not allowed in one import.`);
+        }
+        paths.add(pathKey);
       }
 
-      const response = await uploadArtifact(file, projectId, setUploadProgress);
+      let completedBytes = 0;
+      const extractedArtifacts: ExtractionResult[] = [];
+      for (const file of files) {
+        const response = await uploadArtifact(file, projectId, (percentage) => {
+          setUploadProgress(Math.floor((completedBytes + (file.size * percentage / 100)) / totalBytes * 100));
+        });
+        if (!response.ok) throw new Error(`${file.name}: extraction request failed with HTTP ${response.status}.`);
+        const payload: unknown = await response.json();
+        if (!isExtractionResult(payload)
+            || payload.logical_path !== file.name
+            || payload.byte_size !== file.size
+            || payload.storage_key !== `projects/${projectId}/${payload.content_hash}`) {
+          throw new Error(`${file.name}: artifact extraction response does not match the uploaded file.`);
+        }
+        if (payload.status !== "completed") {
+          throw new Error(`${file.name}: ${payload.diagnostics.join(", ") || "artifact extraction failed."}`);
+        }
+        extractedArtifacts.push(payload);
+        completedBytes += file.size;
+      }
       setUploadProgress(null);
-      if (!response.ok) throw new Error(`Extraction request failed: ${response.status}`);
-      const extracted = await response.json() as ExtractionResult;
-      setExtraction(extracted);
-      if (extracted.status !== "completed") {
-        setImportError(extracted.diagnostics.join(", ") || "Artifact extraction failed.");
-        return;
-      }
 
-      await postJson(`/api/workspace/projects/${encodeURIComponent(projectId)}/artifacts`, {
-        logical_path: extracted.logical_path,
-        kind: "application/json",
-        content_hash: `sha256:${extracted.content_hash}`,
-        storage_key: extracted.storage_key,
-        byte_size: extracted.byte_size,
-      });
+      extractedArtifacts.sort((left, right) => left.logical_path < right.logical_path ? -1 : 1);
+      const manifest: SourceArtifact[] = extractedArtifacts.map((artifact) => ({
+        logical_path: artifact.logical_path,
+        content_hash: `sha256:${artifact.content_hash}`,
+        byte_size: artifact.byte_size,
+      }));
+      const sourceArtifactHash = manifest.length === 1
+        ? manifest[0].content_hash
+        : await sha256(canonicalJson(manifest));
+      const facts = extractedArtifacts.flatMap((artifact) => artifact.facts.map((fact) => ({
+        ...fact,
+        locator: manifest.length === 1
+          ? fact.locator
+          : `${encodeURIComponent(artifact.logical_path)}::${fact.locator}`,
+      })));
+      const extracted = { ...extractedArtifacts[0], facts };
+      setExtraction(extracted);
+      setSourceArtifacts(manifest);
+
+      for (const artifact of extractedArtifacts) {
+        await postJson(`/api/workspace/projects/${encodeURIComponent(projectId)}/artifacts`, {
+          logical_path: artifact.logical_path,
+          kind: "application/json",
+          content_hash: `sha256:${artifact.content_hash}`,
+          storage_key: artifact.storage_key,
+          byte_size: artifact.byte_size,
+        });
+      }
       const published = await postJson<SnapshotResult>(
         `/api/workspace/projects/${encodeURIComponent(projectId)}/snapshots`,
         {
-          source_artifact_hash: `sha256:${extracted.content_hash}`,
-          facts: extracted.facts,
+          source_artifact_hash: sourceArtifactHash,
+          source_artifacts: manifest,
+          facts,
           coverage_flags: [],
         },
       );
@@ -1225,6 +1348,9 @@ export default function App() {
       if (!isImportedSnapshot(parsed)) {
         throw new Error("The selected file is not a supported Sentinel-X snapshot export.");
       }
+      if (!await sourceManifestMatches(parsed.payload)) {
+        throw new Error("The imported source artifact manifest does not match its digest.");
+      }
       if (await sha256(canonicalJson(parsed.payload)) !== parsed.canonical_digest) {
         throw new Error("The imported snapshot payload does not match its canonical digest.");
       }
@@ -1262,6 +1388,9 @@ export default function App() {
       }
       if (!isSnapshotPayload(payload)) {
         throw new Error("The stored snapshot payload does not match the supported IR shape.");
+      }
+      if (!await sourceManifestMatches(payload)) {
+        throw new Error("The stored source artifact manifest does not match its digest.");
       }
       if (await sha256(stored.snapshot_payload) !== stored.canonical_digest) {
         throw new Error("The stored snapshot payload does not match its canonical digest.");
@@ -1674,17 +1803,18 @@ export default function App() {
         <div className="banner">Simulation-only. No real ECU, CAN hardware or vehicle operations.</div>
         <section className="import-panel" aria-labelledby="import-title">
           <h3 id="import-title">Import topology JSON</h3>
-          <p>Upload a synthetic or authorized JSON topology (maximum 1 MB). Original bytes are stored in the local artifact store.</p>
+          <p>Upload one to ten synthetic or authorized JSON files (maximum 1 MB each, 5 MB combined). Original bytes are stored in the local artifact store.</p>
           <label htmlFor="artifact-upload">Engineering artifact</label>
           <input
             id="artifact-upload"
             type="file"
             accept=".json,application/json"
+            multiple
             disabled={importBusy || revisionBusy}
             onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
+              const files = Array.from(event.currentTarget.files ?? []);
               event.currentTarget.value = "";
-              if (file) void importTopology(file);
+              if (files.length) void importTopology(files);
             }}
           />
           {importBusy && uploadProgress !== null && <div>
@@ -1698,7 +1828,7 @@ export default function App() {
             <p>{uploadProgress}% uploaded</p>
           </div>}
           {importBusy && <p role="status">
-            {uploadProgress === null ? "Extracting and publishing…" : "Uploading artifact…"}
+            {uploadProgress === null ? "Extracting and publishing…" : "Uploading artifacts…"}
           </p>}
           {importError && <p className="error" role="alert">{importError}</p>}
           <h4>Validate exported canonical IR</h4>
@@ -1733,8 +1863,16 @@ export default function App() {
             </ul>
           </section>}
           {extraction && <>
-            <p>Artifact SHA-256: <code>{extraction.content_hash}</code> ({extraction.byte_size} bytes)</p>
-            <p>Extracted {extraction.facts.length} supported facts from <code>{extraction.logical_path}</code>.</p>
+            {sourceArtifacts.length === 1 && <p>
+              Artifact SHA-256: <code>{extraction.content_hash}</code> ({extraction.byte_size} bytes)
+            </p>}
+            <p>Extracted {extraction.facts.length} supported facts from {sourceArtifacts.length} source artifact(s).</p>
+            {sourceArtifacts.length > 1 && <ul aria-label="Imported source artifacts">
+              {sourceArtifacts.map((artifact) => <li key={artifact.logical_path}>
+                <code>{artifact.logical_path}</code> — {artifact.byte_size} bytes —
+                <code> {artifact.content_hash}</code>
+              </li>)}
+            </ul>}
             {snapshot && <>
               <section aria-label="Propose revised JSON artifact">
                 <h4>Propose revised JSON artifact</h4>
@@ -1742,6 +1880,7 @@ export default function App() {
                   Submit a revised file against this exact base digest. This creates a separate draft;
                   it does not change the active snapshot, approve or publish the revision, or run a build.
                 </p>
+                {sourceArtifacts.length === 1 ? <>
                 <label htmlFor="revision-upload">Revised JSON artifact</label>
                 <input
                   id="revision-upload"
@@ -1773,6 +1912,7 @@ export default function App() {
                     && <p>Change-path list capped; additional changes are omitted.</p>}
                   <p>This draft is not approved or published. Re-review, build validation, and simulator testing are required.</p>
                 </section>}
+                </> : <p>Revision drafts are available only for a single-artifact snapshot.</p>}
               </section>
               <p role="status">Snapshot published: <code>{snapshot.canonical_digest}</code></p>
               <section aria-label="Snapshot change impact">

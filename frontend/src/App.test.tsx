@@ -44,10 +44,13 @@ function installFetchMock(
 
 class UploadXhrMock {
   static responseBody: unknown;
+  static responseBodies: unknown[] = [];
+  static instances: UploadXhrMock[] = [];
   static latest: UploadXhrMock | null = null;
 
   readonly headers = new Map<string, string>();
   readonly listeners = new Map<string, EventListener>();
+  readonly responseBody: unknown;
   readonly upload = {
     addEventListener: (_type: string, listener: (event: ProgressEvent) => void) => {
       this.progressListener = listener;
@@ -64,7 +67,7 @@ class UploadXhrMock {
     this.body = body;
     this.progressListener?.({ lengthComputable: true, loaded: 50, total: 100 } as ProgressEvent);
     window.setTimeout(() => {
-      this.responseText = JSON.stringify(UploadXhrMock.responseBody);
+      this.responseText = JSON.stringify(this.responseBody);
       this.listeners.get("load")?.(new Event("load"));
     }, 25);
   });
@@ -74,12 +77,17 @@ class UploadXhrMock {
   private progressListener: ((event: ProgressEvent) => void) | null = null;
 
   constructor() {
+    this.responseBody = UploadXhrMock.responseBodies[UploadXhrMock.instances.length]
+      ?? UploadXhrMock.responseBody;
+    UploadXhrMock.instances.push(this);
     UploadXhrMock.latest = this;
   }
 }
 
-function installUploadMock(responseBody: unknown): () => UploadXhrMock | null {
-  UploadXhrMock.responseBody = responseBody;
+function installUploadMock(responseBody: unknown | unknown[]): () => UploadXhrMock | null {
+  UploadXhrMock.responseBody = Array.isArray(responseBody) ? undefined : responseBody;
+  UploadXhrMock.responseBodies = Array.isArray(responseBody) ? responseBody : [];
+  UploadXhrMock.instances = [];
   UploadXhrMock.latest = null;
   vi.stubGlobal("XMLHttpRequest", UploadXhrMock);
   return () => UploadXhrMock.latest;
@@ -228,6 +236,119 @@ describe("Sentinel-X Studio", () => {
     expect(details).toHaveTextContent("Mapping is not proof.");
     expect(fetchMock.mock.calls[0][0])
       .toBe("/api/reasoning/knowledge/packs/sentinelx.automotive-diagnostics");
+  });
+
+  it("publishes multi-file imports with a deterministic source manifest and qualified fact locators", async () => {
+    const fileA = new File(['{"components":[]}'], "a.json", { type: "application/json" });
+    const fileB = new File(['{"components":[]}'], "b.json", { type: "application/json" });
+    const hashA = "a".repeat(64);
+    const hashB = "b".repeat(64);
+    const extraction = (file: File, hash: string, subject: string) => ({
+      status: "completed",
+      logical_path: file.name,
+      content_hash: hash,
+      storage_key: `projects/demo-project/${hash}`,
+      byte_size: file.size,
+      diagnostics: [],
+      facts: [{
+        assertion_kind: "static",
+        evidence_level: "E3",
+        locator: "$.components[0]",
+        object: "ecu",
+        predicate: "component_present",
+        subject,
+      }],
+    });
+    const getUploadRequest = installUploadMock([
+      extraction(fileB, hashB, "B"),
+      extraction(fileA, hashA, "A"),
+    ]);
+    const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path.endsWith("/artifacts") && init?.method === "POST") {
+        return Promise.resolve({ ok: true, json: async () => ({ id: "artifact" }) });
+      }
+      if (path.endsWith("/snapshots") && init?.method === "POST") {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({ id: "snapshot-multi", canonical_digest: "sha256:published" }),
+        });
+      }
+      if (path.endsWith("/assessments")) {
+        return Promise.resolve({
+          ok: true,
+          json: async () => ({
+            id: "assessment-multi",
+            snapshot_id: "snapshot-multi",
+            findings: [],
+            obligations: [],
+            paths: [],
+            coverage_flags: [],
+            search_complete: true,
+          }),
+        });
+      }
+      if (path.endsWith("/snapshots")) {
+        return Promise.resolve({ ok: true, json: async () => [] });
+      }
+      return Promise.resolve({ ok: false, status: 404, json: async () => ({}) });
+    });
+    installFetchMock(fetchMock);
+    render(<App />);
+
+    fireEvent.change(screen.getByLabelText("Engineering artifact"), {
+      target: { files: [fileB, fileA] },
+    });
+
+    expect(await screen.findByText("75% uploaded")).toBeInTheDocument();
+    expect(await screen.findByText("Extracted 2 supported facts from 2 source artifact(s)."))
+      .toBeInTheDocument();
+    expect(screen.getByText("a.json::$.components[0]")).toBeInTheDocument();
+    expect(screen.getByText("b.json::$.components[0]")).toBeInTheDocument();
+    expect(screen.getByText("Revision drafts are available only for a single-artifact snapshot."))
+      .toBeInTheDocument();
+
+    const uploadRequests = UploadXhrMock.instances;
+    expect(uploadRequests.map((request) => request.headers.get("X-Logical-Path")))
+      .toEqual(["b.json", "a.json"]);
+    const registerRequests = fetchMock.mock.calls.filter(([input, init]) =>
+      String(input).endsWith("/artifacts") && init?.method === "POST");
+    expect(registerRequests).toHaveLength(2);
+    const snapshotRequest = fetchMock.mock.calls.find(([input, init]) =>
+      String(input).endsWith("/snapshots") && init?.method === "POST");
+    expect(snapshotRequest).toBeDefined();
+    const publishedPayload = JSON.parse(snapshotRequest?.[1]?.body as string);
+    const expectedManifest = [
+      { logical_path: "a.json", content_hash: `sha256:${hashA}`, byte_size: fileA.size },
+      { logical_path: "b.json", content_hash: `sha256:${hashB}`, byte_size: fileB.size },
+    ];
+    expect(publishedPayload.source_artifacts).toEqual(expectedManifest);
+    expect(publishedPayload.facts.map((fact: { locator: string }) => fact.locator))
+      .toEqual(["a.json::$.components[0]", "b.json::$.components[0]"]);
+    const canonicalManifest = JSON.stringify(expectedManifest.map((artifact) => ({
+      byte_size: artifact.byte_size,
+      content_hash: artifact.content_hash,
+      logical_path: artifact.logical_path,
+    })));
+    expect(publishedPayload.source_artifact_hash).toBe(`sha256:${await sha256(canonicalManifest)}`);
+    expect(getUploadRequest()?.headers.get("X-Project-Id")).toBe("demo-project");
+  });
+
+  it("rejects duplicate logical filenames before uploading any artifact", async () => {
+    const getUploadRequest = installUploadMock({});
+    installFetchMock(vi.fn());
+    render(<App />);
+    fireEvent.change(screen.getByLabelText("Engineering artifact"), {
+      target: {
+        files: [
+          new File(["{}"], "topology.json", { type: "application/json" }),
+          new File(["{}"], "TOPOLOGY.JSON", { type: "application/json" }),
+        ],
+      },
+    });
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("duplicate logical filenames");
+    expect(getUploadRequest()).toBeNull();
   });
 
   it("labels live inference and asks for explicit external-processing consent", async () => {
