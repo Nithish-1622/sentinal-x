@@ -84,6 +84,25 @@ def test_fixture_threat_is_never_authoritative():
     assert body["proposal"]["title"] == "Potential unauthorized diagnostic access"
 
 
+def test_fixture_fact_proposal_keeps_control_state_unknown():
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/v1/projects/demo-project/ai/proposals",
+            json={
+                "kind": "fact",
+                "project_id": "demo-project",
+                "snapshot_id": "SNAP-DEMO",
+                "context": {},
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["proposal"] == {
+        "predicate": "authorization_enforced",
+        "truth_state": "unknown",
+    }
+
+
 def test_proposal_rejects_mismatched_project_ids():
     with TestClient(app) as client:
         response = client.post(
@@ -226,6 +245,20 @@ def test_provider_output_with_unknown_fields_is_rejected():
                     "target": "DiagnosticECU",
                     "missing_evidence": [],
                     "execute": "not permitted",
+                }
+            ),
+        )
+
+
+@pytest.mark.parametrize("truth_state", ["satisfied", "unsatisfied"])
+def test_provider_cannot_assert_control_state_without_evidence(truth_state: str):
+    with pytest.raises(InvalidProviderOutputError, match="proposal schema"):
+        validate_provider_output(
+            "fact",
+            json.dumps(
+                {
+                    "predicate": "authorization_enforced",
+                    "truth_state": truth_state,
                 }
             ),
         )

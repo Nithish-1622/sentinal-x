@@ -96,7 +96,7 @@ class MitigationProposal(ProposalShape):
 
 class FactProposal(ProposalShape):
     predicate: Literal["authorization_enforced"]
-    truth_state: Literal["satisfied", "unsatisfied", "unknown"]
+    truth_state: Literal["unknown"]
 
 
 class ExplanationProposal(ProposalShape):

@@ -12,32 +12,34 @@ Branch: dev-R (based on origin/main at b806204)
 | Workspace service | IN_PROGRESS | Validated project create/list, idempotent soft-archive, archived-write protection, JDBC-backed artifact/snapshot records, and digest-checked semantic added/removed fact diffs between project snapshots; reviewer approvals fail closed until identity is authenticated; 11 tests |
 | Reasoning service | IN_PROGRESS | Deterministic bounded paths, candidate findings and pending-review obligations derived from digest-checked snapshots; service-owned JDBC persistence, explicit UNKNOWN authorization, append-only snapshot change events and stale-assessment projection, and a versioned, source-attributed diagnostic knowledge subset linked to `AUTO-DIAG-001` findings; 21 tests |
 | Artifact service | IN_PROGRESS | 1 MB bounded raw JSON upload, exact-byte SHA-256, project-scoped immutable file store and extraction diagnostics; separate digest-pinned JSON revision drafts with bounded change paths and re-extracted facts; originals are preserved and approval/build remain pending; 14 tests |
-| AI service | IN_PROGRESS | Offline fixture remains default; opt-in OpenAI provider uses explicit egress configuration and per-request consent, bounded JSON context, schema-validated draft responses and non-authoritative output; 9 tests pass, live-provider contract is skipped without credentials |
+| AI service | IN_PROGRESS | Offline fixture remains default; opt-in OpenAI provider uses explicit egress configuration and per-request consent, bounded JSON context, schema-validated draft responses and non-authoritative output. AI fact proposals cannot assert satisfied/unsatisfied controls without evidence; 12 tests pass, live-provider contract is skipped without credentials |
 | Validation service | IN_PROGRESS | Allowlisted dual-oracle state machine, deterministic project-scoped IDs, bounded append-only recovery ledger and retrieval API, plus a readiness endpoint that checks append access; approval references explicitly unverified; 15 Rust tests across service, ledger and simulator |
 | Frontend | IN_PROGRESS | React project create/list/open, single- and multi-file upload with actual transfer progress, per-file registration, canonical sorted source manifest, source-qualified fact locators, aggregate size/count limits, snapshot publish and reasoning/obligation flow, digest-verified canonical snapshot import/export, snapshot-bound Markdown/HTML/CSV assessment exports, actual-data assurance overview, searchable/trust-zone-filtered extracted-fact architecture graph with evidence selection, fact-level previous-snapshot and reasoning-impact comparison with stale assessment IDs, source-attributed offline knowledge coverage, persistent run history, provider capability label, request-level live consent, draft AI threat proposal, counterfactual authorization-mitigation preview, and single-artifact digest-pinned JSON revision drafts; no static sample findings. Current frontend suite passes 10 tests and the production build passes; browser E2E and full accessibility verification remain incomplete. |
 | Synthetic fixture dataset | IN_PROGRESS | Seven-ECU logical topology matches the manifest and three implemented policies; 15–25 independently labeled weaknesses/control cases are unavailable and explicitly marked BLOCKED; no CAN/UDS frame generation |
 | Demo/Make automation | IN_PROGRESS | Make targets and PowerShell scripts |
-| CI/release verification | IN_PROGRESS | `scripts/test.ps1` passed locally: 78 passed, 1 opt-in live-provider test skipped; Docker/vcan and release gates remain |
+| CI/release verification | IN_PROGRESS | The previous full `scripts/test.ps1` run passed 77 tests with 1 opt-in live-provider test skipped; current Java, frontend, and Python suites are separately verified. Docker/vcan and release gates remain |
 | CI failure follow-up | VERIFIED | Python import-path fix passed locked sync + pytest locally and GitHub Actions run 7 |
 
 ## Environment inventory
 
-- Java: Oracle JDK 21.0.9; the Java 21 target matches, but the specified Temurin distribution and exact selected security patch are unresolved.
+- Java: Oracle JDK 21.0.9; local Java tests passed, but CI uses Temurin JDK 21, so distribution parity is not verified.
 - Maven: 3.9.11 installed globally; a Maven wrapper is not present.
 - Node.js: 24.11.1; npm: 11.6.2. The Node 24 major matches CI, but the exact supported patch is not selected.
-- Python: 3.13.14; `.python-version` selects 3.13, while the technical baseline is 3.14.11 unless dependency compatibility requires a documented fallback.
-- uv: not found. The technical-spec seed is 0.13.9, while CI pins 0.14.0; reconcile before locked Python verification.
-- Rust/Cargo: not found on PATH or in `%USERPROFILE%\.cargo\bin`; repository toolchain pin is 1.101.0.
-- LLVM/Clang: not found; technical-spec candidate is 21.1.8.
-- GNU Make: not found.
+- Python: 3.13.14; `.python-version` selects 3.13 and the locked AI environment sync and tests pass on this version. The technical-spec 3.14.11 seed remains a release compatibility item.
+- uv: 0.14.0 installed and verified; it matches CI and the AI Dockerfile, and `uv sync --locked` passed. This repository pin supersedes the technical-spec seed 0.13.9.
+- Rust/Cargo: not found on PATH or in `%USERPROFILE%\.cargo\bin`; repository and CI pin is 1.101.0, superseding the technical-spec seed 1.100.0.
+- LLVM/Clang: not found; technical-spec candidate is 21.1.8 and is needed for native C/C++ integration work.
+- GNU Make: not found; deferred while local verification uses the existing PowerShell scripts.
 - Docker: 29.4.3; Compose: v5.1.3. The Docker Desktop Linux engine is not running.
 - Host: Windows 11; Linux vcan requires a separate suitable Linux runner.
 
 ## Release blockers
 
 - Exact OCI image digests and full package/security scan results are not yet resolved. The frontend lockfile install audit reported zero vulnerabilities.
-- Rust/Cargo 1.101.0, uv (0.13.9 seed vs 0.14.0 CI pin), LLVM/Clang 21.1.8, GNU Make, and the specified Temurin JDK are unavailable or unresolved on this host.
-- Python 3.13.14 is installed, but the technical baseline calls for Python 3.14.11 unless a dependency-tested fallback is recorded.
+- Rust/Cargo 1.101.0 is not installed locally; provision it when Rust verification is next required. The actual repository pin is 1.101.0, not the technical-spec 1.100.0 seed.
+- The AI service is verified on Python 3.13.14 with uv 0.14.0 and the locked environment; Python 3.14.11 compatibility remains unverified for the release baseline.
+- Local Java verification used Oracle JDK 21.0.9 rather than CI's Temurin JDK 21; this is recorded as a toolchain parity limitation, not a local test failure.
+- GNU Make is deferred per the handoff; use PowerShell scripts for local checks. Clang 21.1.8 is only needed for native C/C++ integration work.
 - Linux vcan native execution is unavailable on this Windows host; provision a suitable isolated Linux runner/profile.
 - Research-evaluation dataset is BLOCKED: the fixture has seven ECUs and three implemented behavior variants, but no independently labeled 15–25 weakness/control cases or comparative benchmark results.
 - Docker Compose could not start because the Docker Desktop Linux engine was unavailable.

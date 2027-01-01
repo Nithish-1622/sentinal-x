@@ -3,18 +3,20 @@
 This file is maintained as evidence, not as an upstream lock. Values marked
 `HOST` are observed local tools; values marked `SEED` are candidates from the
 approved technical specification and must remain untrusted until resolved.
+Repository runtime selections and deviations are recorded in
+[ADR 0001](../architecture/adr/0001-runtime-version-alignment.md).
 
 | Component | Selected / observed | Status | Source / verification |
 |---|---|---|---|
-| Java | Oracle JDK 21.0.9 host | IN_PROGRESS | `java -version`; Java 21 target matches, but Temurin distribution and exact selected security patch are unresolved |
+| Java | Oracle JDK 21.0.9 host | VERIFIED_HOST | `java -version`; Java tests passed on JDK 21. CI uses Temurin JDK 21, so distribution parity is not verified |
 | Maven | 3.9.11 host | VERIFIED_HOST | `mvn --version`; Maven wrapper is absent |
 | Node.js | 24.11.1 host | IN_PROGRESS | `node --version`; Node 24 major matches CI, exact supported patch not selected |
 | npm | 11.6.2 host | IN_PROGRESS | `npm --version`; bundled version observed, `packageManager` is not pinned |
-| Python | 3.13.14 host | IN_PROGRESS | `python --version`; `.python-version` says 3.13; technical baseline is 3.14.11 absent a tested fallback decision |
-| uv | Not installed | BLOCKED | Technical-spec seed is 0.13.9; `.github/workflows/ci.yml` pins 0.14.0. Reconcile this mismatch before locked Python checks |
-| Rust/Cargo | Not installed or on PATH | BLOCKED | Repository `rust-toolchain.toml` pins 1.101.0 |
-| LLVM/Clang | Not installed | BLOCKED | Technical-spec candidate is 21.1.8; needed for C/C++ integration validation |
-| GNU Make | Not installed | BLOCKED | Required `make` entry points cannot be exercised on this host |
+| Python | 3.13.14 host | VERIFIED_HOST | `.python-version` selects 3.13; `uv sync --locked` and AI tests passed on 3.13.14. Technical-spec seed 3.14.11 remains unverified for release |
+| uv | 0.14.0 host | VERIFIED_LOCKED | Matches `.github/workflows/ci.yml` and the AI Dockerfile; `uv sync --locked` passed. This selected repository pin supersedes technical-spec seed 0.13.9 |
+| Rust/Cargo | 1.101.0 required, not installed | BLOCKED_LOCAL | `rust-toolchain.toml` and CI select 1.101.0, superseding technical-spec seed 1.100.0; local Rust verification awaits provisioning |
+| LLVM/Clang | Not installed | BLOCKED | Technical-spec candidate is 21.1.8; needed for native C/C++ integration validation, not routine AI-service work |
+| GNU Make | Not installed | DEFERRED | User authorized PowerShell scripts for local verification; Make entry points remain unverified |
 | Docker / Compose | 29.4.3 / v5.1.3 host | BLOCKED_RUNTIME | Versions observed; Docker Desktop Linux engine is unavailable |
 | Linux vcan | Not available on Windows host | BLOCKED_RUNTIME | Requires a suitable isolated Linux runner and actual vcan integration test |
 | Spring Boot | 4.2.1 | VERIFIED_RESOLVED | Both Java service Maven test modules resolved dependencies and passed in the current environment; export of effective dependency inventory remains outstanding |
