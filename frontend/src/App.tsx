@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { Activity, FileSearch, ShieldAlert, TestTube2 } from "lucide-react";
 
 async function postJson<T>(url: string, body: object): Promise<T> {
@@ -11,38 +11,665 @@ async function postJson<T>(url: string, body: object): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+async function getJson<T>(url: string): Promise<T> {
+  const response = await fetch(url);
+  if (!response.ok) throw new Error(`Request failed: ${response.status}`);
+  return response.json() as Promise<T>;
+}
+
 type RunResult = {
   run_id: string;
   adversarial_oracle: string;
   benign_oracle: string;
   overall: string;
   environment_profile: string;
+  execution_kind: string;
+  approval_verification: string;
+  trace: Array<{
+    sequence: number;
+    case_id: string;
+    policy: string;
+    decision: string;
+  }>;
+};
+
+type Project = {
+  id: string;
+  name: string;
+  domain: string;
+  scope: string;
+  role?: string;
+  archived_at?: string | null;
+};
+
+type ExtractedFact = {
+  predicate: string;
+  subject: string;
+  object: string | null;
+  locator: string;
+  evidence_level: string;
+  assertion_kind: string;
+  declared_value?: string;
+  truth_state?: string;
+};
+
+type ArchitectureNode = {
+  fact: ExtractedFact;
+  zone?: string;
+  x: number;
+  y: number;
+};
+
+type ExtractionResult = {
+  status: string;
+  logical_path: string;
+  content_hash: string;
+  storage_key: string;
+  byte_size: number;
+  diagnostics: string[];
+  facts: ExtractedFact[];
+};
+
+type SnapshotResult = {
+  id: string;
+  schema_version: string;
+  canonical_digest: string;
+};
+
+type StoredSnapshot = {
+  id: string;
+  project_id: string;
+  schema_version: string;
+  canonical_digest: string;
+  snapshot_payload: string;
+  status: string;
+  published_at: string;
+};
+
+type SnapshotPayload = {
+  source_artifact_hash: string;
+  facts: ExtractedFact[];
+  coverage_flags: string[];
+};
+
+type ImportedSnapshot = {
+  schema_version: string;
+  project_id: string;
+  snapshot_id: string;
+  canonical_digest: string;
+  published_at: string;
+  payload: SnapshotPayload;
+};
+
+const extractedFactFields = new Set([
+  "predicate",
+  "subject",
+  "object",
+  "locator",
+  "evidence_level",
+  "assertion_kind",
+  "declared_value",
+  "truth_state",
+]);
+const snapshotPayloadFields = new Set(["source_artifact_hash", "facts", "coverage_flags"]);
+const importedSnapshotFields = new Set([
+  "schema_version",
+  "project_id",
+  "snapshot_id",
+  "canonical_digest",
+  "published_at",
+  "payload",
+]);
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isExtractedFact(value: unknown): value is ExtractedFact {
+  return isRecord(value)
+    && Object.keys(value).every((key) => extractedFactFields.has(key))
+    && typeof value.predicate === "string"
+    && typeof value.subject === "string"
+    && (typeof value.object === "string" || value.object === null)
+    && typeof value.locator === "string"
+    && typeof value.evidence_level === "string"
+    && typeof value.assertion_kind === "string"
+    && (value.declared_value === undefined || typeof value.declared_value === "string")
+    && (value.truth_state === undefined || typeof value.truth_state === "string");
+}
+
+function buildArchitectureNodes(facts: ExtractedFact[]): ArchitectureNode[] {
+  const components = new Map<string, ExtractedFact>();
+  const zones = new Map<string, string>();
+  for (const fact of facts) {
+    if (fact.predicate === "component_present" && fact.subject.trim()) {
+      components.set(fact.subject, fact);
+    } else if (fact.predicate === "trust_zone" && fact.object) {
+      zones.set(fact.subject, fact.object);
+    }
+  }
+  return Array.from(components.values(), (fact, index) => ({
+    fact,
+    zone: zones.get(fact.subject),
+    x: 100 + (index % 3) * 220,
+    y: 60 + Math.floor(index / 3) * 130,
+  }));
+}
+
+function isSnapshotPayload(value: unknown): value is SnapshotPayload {
+  return isRecord(value)
+    && Object.keys(value).every((key) => snapshotPayloadFields.has(key))
+    && typeof value.source_artifact_hash === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(value.source_artifact_hash)
+    && Array.isArray(value.facts)
+    && value.facts.every(isExtractedFact)
+    && Array.isArray(value.coverage_flags)
+    && value.coverage_flags.every((flag) => typeof flag === "string");
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(canonicalJson).join(",")}]`;
+  }
+  if (isRecord(value)) {
+    const entries = Object.keys(value).sort()
+      .map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`);
+    return `{${entries.join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}
+
+async function sha256(value: string): Promise<string> {
+  const digest = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(value),
+  );
+  const digestHex = Array.from(new Uint8Array(digest),
+    (byte) => byte.toString(16).padStart(2, "0")).join("");
+  return `sha256:${digestHex}`;
+}
+
+function downloadBlob(blob: Blob, filename: string): void {
+  const objectUrl = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = objectUrl;
+  link.download = filename;
+  document.body.appendChild(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    URL.revokeObjectURL(objectUrl);
+  }
+}
+
+function markdownText(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/[\r\n]+/g, " ")
+    .replace(/[\\`*_{}\[\]()#+.!|~]/g, "\\$&");
+}
+
+function readFileText(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        resolve(reader.result);
+      } else {
+        reject(new Error("The selected file could not be read as text."));
+      }
+    };
+    reader.onerror = () => reject(reader.error ?? new Error("The selected file could not be read."));
+    reader.onabort = () => reject(new Error("Reading the selected file was cancelled."));
+    reader.readAsText(file);
+  });
+}
+
+function isImportedSnapshot(value: unknown): value is ImportedSnapshot {
+  return isRecord(value)
+    && Object.keys(value).every((key) => importedSnapshotFields.has(key))
+    && value.schema_version === "1.0"
+    && typeof value.project_id === "string"
+    && value.project_id.length > 0
+    && typeof value.snapshot_id === "string"
+    && value.snapshot_id.length > 0
+    && typeof value.canonical_digest === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(value.canonical_digest)
+    && typeof value.published_at === "string"
+    && value.published_at.length > 0
+    && isSnapshotPayload(value.payload);
+}
+
+type AssessmentResult = {
+  id: string;
+  snapshot_id: string;
+  snapshot_digest: string;
+  findings: Array<{
+    id: string;
+    classification: string;
+    disposition: string;
+    title: string;
+    risk_state: string;
+    evidence: string[];
+    missing_evidence: string[];
+  }>;
+  obligations: Array<{
+    id: string;
+    intended_property: string;
+    adversarial_oracle: string;
+    benign_oracle: string;
+    status: string;
+    evidence: string[];
+  }>;
+  paths: Array<{
+    id: string;
+    goal: string;
+    status: string;
+    nodes: string[];
+    prerequisites: Array<{ predicate: string; state: string }>;
+  }>;
+  diagnostics: string[];
+  coverage_flags: string[];
+  search_complete: boolean;
 };
 
 export default function App() {
+  const [projectId, setProjectId] = useState("demo-project");
+  const [projectName, setProjectName] = useState("Synthetic Automotive Demo");
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [projectBusy, setProjectBusy] = useState(false);
+  const [projectError, setProjectError] = useState("");
+  const [newProjectName, setNewProjectName] = useState("");
   const [result, setResult] = useState<RunResult | null>(null);
+  const [runHistory, setRunHistory] = useState<RunResult[]>([]);
+  const [historyBusy, setHistoryBusy] = useState(false);
+  const [historyError, setHistoryError] = useState("");
+  const [exportBusy, setExportBusy] = useState(false);
+  const [exportError, setExportError] = useState("");
+  const [reportBusy, setReportBusy] = useState(false);
+  const [reportError, setReportError] = useState("");
   const [variant, setVariant] = useState("missing_authorization");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [importBusy, setImportBusy] = useState(false);
+  const [importError, setImportError] = useState("");
+  const [irImportBusy, setIrImportBusy] = useState(false);
+  const [irImportError, setIrImportError] = useState("");
+  const [importedSnapshot, setImportedSnapshot] = useState<ImportedSnapshot | null>(null);
+  const [extraction, setExtraction] = useState<ExtractionResult | null>(null);
+  const [snapshot, setSnapshot] = useState<SnapshotResult | null>(null);
+  const [assessment, setAssessment] = useState<AssessmentResult | null>(null);
+  const [selectedArchitectureFact, setSelectedArchitectureFact] = useState<ExtractedFact | null>(null);
+  const projectChangeDisabled = projectBusy || importBusy || irImportBusy
+    || busy || historyBusy || exportBusy || reportBusy;
+
+  function openProject(project: Project) {
+    setProjectId(project.id);
+    setProjectName(project.name);
+    setExtraction(null);
+    setSnapshot(null);
+    setAssessment(null);
+    setSelectedArchitectureFact(null);
+    setResult(null);
+    setRunHistory([]);
+    setImportError("");
+    setProjectError("");
+    setHistoryError("");
+    setExportError("");
+    setReportError("");
+    setIrImportError("");
+    setImportedSnapshot(null);
+    setError("");
+  }
+
+  async function refreshProjects() {
+    setProjectBusy(true);
+    setProjectError("");
+    try {
+      const activeProjects = (await getJson<Project[]>("/api/workspace/projects"))
+        .filter((project) => !project.archived_at);
+      setProjects(activeProjects);
+      if (!activeProjects.some((project) => project.id === projectId) && activeProjects[0]) {
+        openProject(activeProjects[0]);
+      }
+    } catch (e) {
+      setProjectError(e instanceof Error ? e.message : "Unable to load projects.");
+    } finally {
+      setProjectBusy(false);
+    }
+  }
+
+  async function archiveCurrentProject() {
+    setProjectBusy(true);
+    setProjectError("");
+    try {
+      await postJson<Project>(
+        `/api/workspace/projects/${encodeURIComponent(projectId)}/archive`,
+        {},
+      );
+      const remaining = projects.filter((project) => project.id !== projectId);
+      setProjects(remaining);
+      if (remaining[0]) {
+        openProject(remaining[0]);
+      }
+    } catch (e) {
+      setProjectError(e instanceof Error ? e.message : "Unable to archive project.");
+    } finally {
+      setProjectBusy(false);
+    }
+  }
+
+  async function createProject(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setProjectBusy(true);
+    setProjectError("");
+    try {
+      const project = await postJson<Project>("/api/workspace/projects", {
+        name: newProjectName.trim(),
+        domain: "automotive",
+        scope: "",
+      });
+      setProjects((current) => [project, ...current.filter(({ id }) => id !== project.id)]);
+      openProject(project);
+      setNewProjectName("");
+    } catch (e) {
+      setProjectError(e instanceof Error ? e.message : "Unable to create project.");
+    } finally {
+      setProjectBusy(false);
+    }
+  }
+
+  async function refreshRunHistory() {
+    setHistoryBusy(true);
+    setHistoryError("");
+    try {
+      setRunHistory(await getJson<RunResult[]>(
+        `/api/validation/projects/${encodeURIComponent(projectId)}/test-runs`,
+      ));
+    } catch (e) {
+      setHistoryError(e instanceof Error ? e.message : "Unable to load persisted test runs.");
+    } finally {
+      setHistoryBusy(false);
+    }
+  }
+
+  async function importTopology(file: File) {
+    setImportBusy(true);
+    setImportError("");
+    setExportError("");
+    setExtraction(null);
+    setSnapshot(null);
+    setAssessment(null);
+    setSelectedArchitectureFact(null);
+    try {
+      if (file.size === 0 || file.size > 1_000_000) {
+        throw new Error("Choose a non-empty JSON artifact no larger than 1,000,000 bytes.");
+      }
+      if (!file.name.toLowerCase().endsWith(".json")
+          || (file.type && file.type !== "application/json")) {
+        throw new Error("Only application/json files with a .json filename are supported.");
+      }
+
+      const response = await fetch("/api/artifact/extractions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "X-Project-Id": projectId,
+          "X-Logical-Path": file.name,
+          "X-Artifact-Kind": "application/json",
+        },
+        body: file,
+      });
+      if (!response.ok) throw new Error(`Extraction request failed: ${response.status}`);
+      const extracted = await response.json() as ExtractionResult;
+      setExtraction(extracted);
+      if (extracted.status !== "completed") {
+        setImportError(extracted.diagnostics.join(", ") || "Artifact extraction failed.");
+        return;
+      }
+
+      await postJson(`/api/workspace/projects/${encodeURIComponent(projectId)}/artifacts`, {
+        logical_path: extracted.logical_path,
+        kind: "application/json",
+        content_hash: `sha256:${extracted.content_hash}`,
+        storage_key: extracted.storage_key,
+        byte_size: extracted.byte_size,
+      });
+      const published = await postJson<SnapshotResult>(
+        `/api/workspace/projects/${encodeURIComponent(projectId)}/snapshots`,
+        {
+          source_artifact_hash: `sha256:${extracted.content_hash}`,
+          facts: extracted.facts,
+          coverage_flags: [],
+        },
+      );
+      setSnapshot(published);
+      setAssessment(await postJson<AssessmentResult>(
+        `/api/reasoning/projects/${encodeURIComponent(projectId)}/assessments`,
+        { snapshot_id: published.id },
+      ));
+    } catch (e) {
+      setImportError(e instanceof Error ? e.message : "Unable to complete import and assessment.");
+    } finally {
+      setImportBusy(false);
+    }
+  }
+
+  async function importCanonicalSnapshot(file: File) {
+    setIrImportBusy(true);
+    setIrImportError("");
+    setImportedSnapshot(null);
+    try {
+      if (file.size === 0 || file.size > 1_000_000) {
+        throw new Error("Choose a non-empty exported IR JSON file no larger than 1,000,000 bytes.");
+      }
+      if (!file.name.toLowerCase().endsWith(".json")
+          || (file.type && file.type !== "application/json")) {
+        throw new Error("Only application/json files with a .json filename are supported.");
+      }
+
+      const fileText = await readFileText(file);
+      let parsed: unknown;
+      try {
+        parsed = JSON.parse(fileText);
+      } catch {
+        throw new Error("The selected file is not valid JSON.");
+      }
+      if (!isImportedSnapshot(parsed)) {
+        throw new Error("The selected file is not a supported Sentinel-X snapshot export.");
+      }
+      if (await sha256(canonicalJson(parsed.payload)) !== parsed.canonical_digest) {
+        throw new Error("The imported snapshot payload does not match its canonical digest.");
+      }
+      setImportedSnapshot(parsed);
+    } catch (e) {
+      setIrImportError(e instanceof Error ? e.message : "Unable to validate the imported snapshot.");
+    } finally {
+      setIrImportBusy(false);
+    }
+  }
+
+  async function exportCanonicalSnapshot() {
+    if (!snapshot) return;
+
+    setExportBusy(true);
+    setExportError("");
+    try {
+      const stored = await getJson<StoredSnapshot>(
+        `/api/workspace/projects/${encodeURIComponent(projectId)}/snapshots/${encodeURIComponent(snapshot.id)}`,
+      );
+      if (stored.id !== snapshot.id
+          || stored.project_id !== projectId
+          || stored.schema_version !== "1.0"
+          || stored.status !== "published"
+          || !/^sha256:[a-f0-9]{64}$/.test(stored.canonical_digest)
+          || !stored.published_at) {
+        throw new Error("The stored snapshot metadata is invalid or does not match this project.");
+      }
+
+      let payload: unknown;
+      try {
+        payload = JSON.parse(stored.snapshot_payload);
+      } catch {
+        throw new Error("The stored snapshot payload is not valid JSON.");
+      }
+      if (!isSnapshotPayload(payload)) {
+        throw new Error("The stored snapshot payload does not match the supported IR shape.");
+      }
+      if (await sha256(stored.snapshot_payload) !== stored.canonical_digest) {
+        throw new Error("The stored snapshot payload does not match its canonical digest.");
+      }
+
+      const exportDocument = {
+        schema_version: stored.schema_version,
+        project_id: stored.project_id,
+        snapshot_id: stored.id,
+        canonical_digest: stored.canonical_digest,
+        published_at: stored.published_at,
+        payload,
+      };
+      const blob = new Blob([`${JSON.stringify(exportDocument, null, 2)}\n`], {
+        type: "application/json",
+      });
+      downloadBlob(blob, `sentinelx-snapshot-${stored.id}.json`);
+    } catch (e) {
+      setExportError(e instanceof Error ? e.message : "Unable to export the canonical snapshot.");
+    } finally {
+      setExportBusy(false);
+    }
+  }
+
+  async function exportAssuranceReport() {
+    if (!snapshot || !assessment) return;
+
+    setReportBusy(true);
+    setReportError("");
+    try {
+      if (assessment.snapshot_id !== snapshot.id
+          || assessment.snapshot_digest !== snapshot.canonical_digest
+          || snapshot.schema_version !== "1.0") {
+        throw new Error("Snapshot metadata is unsupported or the assessment does not match this snapshot.");
+      }
+
+      const lines = [
+        "# Sentinel-X assurance report",
+        "",
+        `- Report version: 1.0`,
+        `- Project: ${markdownText(projectName)} (${markdownText(projectId)})`,
+        `- Snapshot: ${markdownText(snapshot.id)}`,
+        `- Schema version: ${markdownText(snapshot.schema_version)}`,
+        `- Canonical digest: ${markdownText(snapshot.canonical_digest)}`,
+        `- Assessment: ${markdownText(assessment.id)}`,
+        `- Generated at: ${new Date().toISOString()}`,
+        "- Scope: synthetic logical analysis only; no real ECU, vehicle, or CAN hardware was tested.",
+        "",
+        "## Findings",
+        "",
+      ];
+      if (assessment.findings.length === 0) {
+        lines.push("No candidate findings were derived from the available facts.", "");
+      } else {
+        for (const finding of assessment.findings) {
+          lines.push(
+            `### ${markdownText(finding.title)}`,
+            "",
+            `- Classification: ${markdownText(finding.classification)}`,
+            `- Disposition: ${markdownText(finding.disposition)}`,
+            `- Risk state: ${markdownText(finding.risk_state)}`,
+            `- Evidence: ${finding.evidence.map(markdownText).join(", ") || "none"}`,
+            `- Missing evidence: ${finding.missing_evidence.map(markdownText).join(", ") || "none"}`,
+            "",
+          );
+        }
+      }
+      lines.push("## Attack paths", "");
+      if (assessment.paths.length === 0) {
+        lines.push("No external-to-diagnostic paths were derived.", "");
+      } else {
+        for (const path of assessment.paths) {
+          lines.push(
+            `### ${markdownText(path.goal)}`,
+            "",
+            `- Status: ${markdownText(path.status)}`,
+            `- Nodes: ${path.nodes.map(markdownText).join(" → ")}`,
+            `- Prerequisites: ${path.prerequisites.map((item) =>
+              `${markdownText(item.predicate)}=${markdownText(item.state)}`).join(", ") || "none"}`,
+            "",
+          );
+        }
+      }
+      lines.push("## Validation obligations", "");
+      if (assessment.obligations.length === 0) {
+        lines.push("No validation obligations were derived.", "");
+      } else {
+        for (const obligation of assessment.obligations) {
+          lines.push(
+            `### ${markdownText(obligation.id)}`,
+            "",
+            `- Property: ${markdownText(obligation.intended_property)}`,
+            `- Status: ${markdownText(obligation.status)}`,
+            `- Adversarial oracle: ${markdownText(obligation.adversarial_oracle)}`,
+            `- Benign oracle: ${markdownText(obligation.benign_oracle)}`,
+            `- Source evidence: ${obligation.evidence.map(markdownText).join(", ") || "none"}`,
+            "",
+          );
+        }
+      }
+      lines.push("## Analysis scope", "");
+      lines.push(`- Coverage flags: ${assessment.coverage_flags.map(markdownText).join(", ") || "none reported"}`);
+      lines.push(`- Path search complete: ${assessment.search_complete ? "yes" : "no"}`);
+      lines.push("- Results are limited to the uploaded artifact and the supported deterministic rules.");
+      lines.push("- Findings and paths do not establish exploitability or production-vehicle safety.");
+      lines.push("- Dynamic simulator run observations are not included; review project run history separately.");
+      const diagnostics = assessment.diagnostics.map((diagnostic) => `- ${markdownText(diagnostic)}`);
+      lines.push("", "## Diagnostics", "", ...(diagnostics.length ? diagnostics : ["No diagnostics reported."]));
+
+      downloadBlob(
+        new Blob([`${lines.join("\n")}\n`], { type: "text/markdown" }),
+        `sentinelx-assurance-${assessment.id}.md`,
+      );
+    } catch (e) {
+      setReportError(e instanceof Error ? e.message : "Unable to export the assurance report.");
+    } finally {
+      setReportBusy(false);
+    }
+  }
 
   async function runDemo() {
     setBusy(true);
     setError("");
     try {
-      const run = await postJson<RunResult>("/api/validation/test-runs", {
+      const run = await postJson<RunResult>(
+        `/api/validation/projects/${encodeURIComponent(projectId)}/test-runs`,
+        {
         plan_digest: "sha256:" + "1".repeat(64),
         approval_digest: "sha256:" + "2".repeat(64),
         snapshot_digest: "sha256:" + "3".repeat(64),
         environment_digest: "sha256:" + "4".repeat(64),
         fixture_variant: variant,
-      });
+        },
+      );
       setResult(run);
+      await refreshRunHistory();
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to run fixture");
     } finally {
       setBusy(false);
     }
   }
+
+  const allArchitectureNodes = buildArchitectureNodes(extraction?.facts ?? []);
+  const architectureNodes = allArchitectureNodes.slice(0, 100);
+  const allArchitectureConnections = extraction?.facts
+    .filter((fact) => fact.predicate === "communicates_with") ?? [];
+  const architectureConnections = allArchitectureConnections.slice(0, 250);
+  const nodeById = new Map(architectureNodes.map((node) => [node.fact.subject, node]));
+  const graphHeight = Math.max(150, Math.ceil(architectureNodes.length / 3) * 130 + 20);
+  const drawnConnectionCount = architectureConnections.filter((fact) =>
+    fact.object && nodeById.has(fact.subject) && nodeById.has(fact.object)).length;
 
   return (
     <main className="shell">
@@ -58,20 +685,258 @@ export default function App() {
       </aside>
       <section className="content">
         <header>
-          <div><p>Project / demo-project</p><h2>Synthetic Automotive Demo</h2></div>
+          <div><p>Project / {projectId}</p><h2>{projectName}</h2></div>
         </header>
+        <section className="import-panel" aria-label="Project management">
+          <h3>Projects</h3>
+          <button onClick={refreshProjects} disabled={projectBusy}>
+            {projectBusy ? "Loading projects..." : "Refresh projects"}
+          </button>
+          <button
+            onClick={archiveCurrentProject}
+            disabled={projectChangeDisabled
+              || projects.length < 2
+              || !projects.some((project) => project.id === projectId)}
+          >
+            Archive current project
+          </button>
+          {projects.length === 1 && projects[0].id === projectId
+            && <p>Create another project before archiving the last active project.</p>}
+          {projects.length > 0 && <label>Open project
+            <select
+              value={projectId}
+              disabled={projectChangeDisabled}
+              onChange={(event) => {
+                const project = projects.find(({ id }) => id === event.target.value);
+                if (project) openProject(project);
+              }}
+            >
+              {projects.map((project) => (
+                <option key={project.id} value={project.id}>{project.name}</option>
+              ))}
+            </select>
+          </label>}
+          <form onSubmit={(event) => { void createProject(event); }}>
+            <label htmlFor="new-project-name">New project name</label>
+            <input
+              id="new-project-name"
+              value={newProjectName}
+              maxLength={255}
+              required
+              disabled={projectChangeDisabled}
+              onChange={(event) => setNewProjectName(event.target.value)}
+            />
+            <button type="submit" disabled={projectChangeDisabled || !newProjectName.trim()}>
+              Create project
+            </button>
+          </form>
+          {projectError && <p className="error" role="alert">{projectError}</p>}
+        </section>
         <div className="banner">Simulation-only. No real ECU, CAN hardware or vehicle operations.</div>
+        <section className="import-panel" aria-labelledby="import-title">
+          <h3 id="import-title">Import topology JSON</h3>
+          <p>Upload a synthetic or authorized JSON topology (maximum 1 MB). Original bytes are stored in the local artifact store.</p>
+          <label htmlFor="artifact-upload">Engineering artifact</label>
+          <input
+            id="artifact-upload"
+            type="file"
+            accept=".json,application/json"
+            disabled={importBusy}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void importTopology(file);
+            }}
+          />
+          {importBusy && <p role="status">Extracting and publishing…</p>}
+          {importError && <p className="error" role="alert">{importError}</p>}
+          <h4>Validate exported canonical IR</h4>
+          <p>Inspect a saved Sentinel-X snapshot without publishing or changing project data.</p>
+          <label htmlFor="ir-upload">Canonical IR JSON export</label>
+          <input
+            id="ir-upload"
+            type="file"
+            accept=".json,application/json"
+            disabled={irImportBusy}
+            onChange={(event) => {
+              const file = event.currentTarget.files?.[0];
+              event.currentTarget.value = "";
+              if (file) void importCanonicalSnapshot(file);
+            }}
+          />
+          {irImportBusy && <p role="status">Validating exported snapshot…</p>}
+          {irImportError && <p className="error" role="alert">{irImportError}</p>}
+          {importedSnapshot && <section aria-label="Imported snapshot preview">
+            <h4>Validated read-only snapshot</h4>
+            <p>Schema {importedSnapshot.schema_version}; project <code>{importedSnapshot.project_id}</code>;
+              snapshot <code>{importedSnapshot.snapshot_id}</code>.</p>
+            <p>Canonical digest: <code>{importedSnapshot.canonical_digest}</code></p>
+            <p>This imported file is a preview only; it has not been published to the current project.</p>
+            <ul className="fact-list">
+              {importedSnapshot.payload.facts.map((fact, index) => (
+                <li key={`${fact.locator}-${index}`}>
+                  <code>{fact.locator}</code> — {fact.predicate}: {fact.subject}
+                  {fact.object ? ` → ${fact.object}` : ""} ({fact.evidence_level}, {fact.assertion_kind})
+                </li>
+              ))}
+            </ul>
+          </section>}
+          {extraction && <>
+            <p>Artifact SHA-256: <code>{extraction.content_hash}</code> ({extraction.byte_size} bytes)</p>
+            <p>Extracted {extraction.facts.length} supported facts from <code>{extraction.logical_path}</code>.</p>
+            {snapshot && <>
+              <p role="status">Snapshot published: <code>{snapshot.canonical_digest}</code></p>
+              <button onClick={exportCanonicalSnapshot} disabled={exportBusy}>
+                {exportBusy ? "Preparing canonical IR..." : "Export canonical IR"}
+              </button>
+              {exportError && <p className="error" role="alert">{exportError}</p>}
+              {assessment && <button onClick={exportAssuranceReport} disabled={reportBusy}>
+                {reportBusy ? "Preparing assurance report..." : "Export assurance report"}
+              </button>}
+              {reportError && <p className="error" role="alert">{reportError}</p>}
+            </>}
+            {assessment && <section aria-label="Snapshot assurance assessment">
+              <h4>Deterministic assessment</h4>
+              <p>Assessment <code>{assessment.id}</code> is bound to the published snapshot.</p>
+              {!assessment.findings.length && <p>No candidate findings were derived from the available facts.</p>}
+              {assessment.findings.map((finding) => (
+                <article key={finding.id}>
+                  <h5>{finding.title}</h5>
+                  <p>{finding.classification} — {finding.disposition}; risk {finding.risk_state}</p>
+                  <p>Evidence: {finding.evidence.join(", ") || "none"}</p>
+                  <p>Missing evidence: {finding.missing_evidence.join(", ") || "none"}</p>
+                </article>
+              ))}
+              <h5>Derived validation obligations</h5>
+              {!assessment.obligations.length && <p>No validation obligations were derived.</p>}
+              {assessment.obligations.map((obligation) => (
+                <article key={obligation.id}>
+                  <p>{obligation.intended_property} ({obligation.status})</p>
+                  <p><strong>Adversarial:</strong> {obligation.adversarial_oracle}</p>
+                  <p><strong>Benign:</strong> {obligation.benign_oracle}</p>
+                  <p>Source evidence: {obligation.evidence.join(", ") || "none"}</p>
+                </article>
+              ))}
+              <h5>Attack paths</h5>
+              {!assessment.paths.length && <p>No external-to-diagnostic route was found.</p>}
+              {assessment.paths.map((path) => (
+                <article key={path.id}>
+                  <p>{path.goal}: {path.nodes.join(" → ")} ({path.status})</p>
+                  <p>{path.prerequisites.map((item) => `${item.predicate}=${item.state}`).join("; ")}</p>
+                </article>
+              ))}
+              {assessment.coverage_flags.length > 0 && <p>Coverage: {assessment.coverage_flags.join(", ")}</p>}
+              {!assessment.search_complete && <p>Path enumeration reached a configured safety bound.</p>}
+            </section>}
+            <ul className="fact-list">
+              {extraction.facts.map((fact, index) => (
+                <li key={`${fact.locator}-${index}`}>
+                  <code>{fact.locator}</code> — {fact.predicate}: {fact.subject}
+                  {fact.object ? ` → ${fact.object}` : ""} ({fact.evidence_level}, {fact.assertion_kind})
+                  {fact.truth_state ? `; knowledge state ${fact.truth_state}` : ""}
+                </li>
+              ))}
+            </ul>
+            <section className="architecture-panel" aria-label="Architecture visualizer">
+              <h4>Architecture visualizer</h4>
+              <p>Components, trust zones, and connections shown here come only from extracted facts.</p>
+              {architectureNodes.length === 0
+                ? <p>No component facts are available to draw.</p>
+                : <div className="architecture-canvas">
+                  <svg
+                    viewBox={`0 0 680 ${graphHeight}`}
+                    role="group"
+                    aria-label="Extracted component and connection graph"
+                  >
+                    {architectureConnections.map((fact) => {
+                      const source = nodeById.get(fact.subject);
+                      const target = fact.object ? nodeById.get(fact.object) : undefined;
+                      if (!source || !target) return null;
+                      return <g
+                        key={fact.locator}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Connection ${fact.subject} to ${fact.object}; source ${fact.locator}`}
+                        aria-pressed={selectedArchitectureFact?.locator === fact.locator}
+                        onClick={() => setSelectedArchitectureFact(fact)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            setSelectedArchitectureFact(fact);
+                          }
+                        }}
+                      >
+                        <line
+                          x1={source.x}
+                          y1={source.y}
+                          x2={target.x}
+                          y2={target.y}
+                          stroke={selectedArchitectureFact?.locator === fact.locator ? "#2563eb" : "#64748b"}
+                          strokeWidth="2"
+                        />
+                        <text
+                          x={(source.x + target.x) / 2}
+                          y={(source.y + target.y) / 2 - 7}
+                          textAnchor="middle"
+                        >
+                          {fact.subject} → {fact.object}
+                        </text>
+                      </g>;
+                    })}
+                    {architectureNodes.map((node) => <g
+                      key={node.fact.subject}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Component ${node.fact.subject}${node.zone ? ` in trust zone ${node.zone}` : ""}; source ${node.fact.locator}`}
+                      aria-pressed={selectedArchitectureFact?.locator === node.fact.locator}
+                      onClick={() => setSelectedArchitectureFact(node.fact)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          setSelectedArchitectureFact(node.fact);
+                        }
+                      }}
+                    >
+                      <rect
+                        x={node.x - 75}
+                        y={node.y - 26}
+                        width="150"
+                        height="52"
+                        rx="8"
+                        fill={selectedArchitectureFact?.locator === node.fact.locator ? "#dbeafe" : "#ffffff"}
+                        stroke="#475569"
+                        strokeWidth="2"
+                      />
+                      <text x={node.x} y={node.y - 3} textAnchor="middle">{node.fact.subject}</text>
+                      <text x={node.x} y={node.y + 15} textAnchor="middle">
+                        {node.zone
+                          ? `${node.fact.object ?? "type unknown"} / ${node.zone}`
+                          : node.fact.object ?? "type unknown"}
+                      </text>
+                    </g>)}
+                  </svg>
+                </div>}
+              {architectureNodes.length < allArchitectureNodes.length
+                && <p role="status">Graph view capped at 100 of {allArchitectureNodes.length} components.</p>}
+              {allArchitectureConnections.length > drawnConnectionCount
+                && <p role="status">
+                  {allArchitectureConnections.length - drawnConnectionCount} connections are not drawn because
+                  an endpoint is missing or the graph view reached its limit.
+                </p>}
+              {selectedArchitectureFact && <article aria-label="Selected architecture evidence">
+                <h5>{selectedArchitectureFact.predicate}: {selectedArchitectureFact.subject}</h5>
+                {selectedArchitectureFact.object && <p>Object: {selectedArchitectureFact.object}</p>}
+                <p>Evidence: {selectedArchitectureFact.evidence_level} / {selectedArchitectureFact.assertion_kind}</p>
+                <p>Source: <code>{selectedArchitectureFact.locator}</code></p>
+              </article>}
+            </section>
+          </>}
+        </section>
         <div className="grid">
           <article>
-            <h3>Finding F-0001</h3>
-            <p className="status">Under investigation</p>
-            <p>Potential unauthorized diagnostic access via TCU → Gateway → DiagnosticECU.</p>
-            <dl><dt>Authorization</dt><dd>UNKNOWN</dd><dt>Route</dt><dd>SATISFIED</dd></dl>
-          </article>
-          <article>
-            <h3>Approved dual oracle</h3>
-            <p><strong>Adversarial:</strong> Unauthorized request is rejected.</p>
-            <p><strong>Benign:</strong> Authorized request succeeds.</p>
+            <h3>Fixture dual-oracle scenario</h3>
+            <p><strong>Expected adversarial:</strong> Unauthorized request is rejected.</p>
+            <p><strong>Expected benign:</strong> Authorized request succeeds.</p>
             <label>Fixture variant
               <select value={variant} onChange={(e) => setVariant(e.target.value)}>
                 <option value="missing_authorization">Missing authorization</option>
@@ -79,20 +944,47 @@ export default function App() {
                 <option value="corrected">Corrected enforcement</option>
               </select>
             </label>
-            <button className="run" onClick={runDemo} disabled={busy}>{busy ? "Running..." : "Run synthetic test"}</button>
+            <button className="run" onClick={runDemo} disabled={busy || historyBusy}>
+              {busy ? "Running..." : "Run synthetic test"}
+            </button>
           </article>
           <article className="result">
             <h3>Latest run</h3>
+            <p>Logical fixture outcome; not an observation from an ECU or vehicle.</p>
             {error && <p className="error">{error}</p>}
             {!result && <p>No run executed in this view.</p>}
             {result && <>
               <p><code>{result.run_id}</code></p>
+              <p>Execution: {result.execution_kind}; approval reference: {result.approval_verification}.</p>
               <dl>
                 <dt>Adversarial</dt><dd>{result.adversarial_oracle}</dd>
                 <dt>Benign</dt><dd>{result.benign_oracle}</dd>
                 <dt>Overall</dt><dd className={result.overall === "PASS" ? "pass" : "fail"}>{result.overall}</dd>
               </dl>
+              <ol aria-label="Synthetic simulation trace">
+                {result.trace.map((step) => (
+                  <li key={step.sequence}>
+                    {step.case_id}: {step.decision} ({step.policy})
+                  </li>
+                ))}
+              </ol>
             </>}
+          </article>
+          <article aria-label="Persisted test run history">
+            <h3>Persisted test run history</h3>
+            <p>Project-scoped runs retained by the validation service.</p>
+            <button onClick={refreshRunHistory} disabled={historyBusy}>
+              {historyBusy ? "Loading history..." : "Refresh history"}
+            </button>
+            {historyError && <p className="error" role="alert">{historyError}</p>}
+            {!history.length && !historyError && <p>No persisted runs loaded.</p>}
+            {runHistory.map((run) => (
+              <article key={run.run_id}>
+                <h4><code>{run.run_id}</code></h4>
+                <p>Adversarial: {run.adversarial_oracle}; benign: {run.benign_oracle}</p>
+                <p>Overall: {run.overall}; approval reference: {run.approval_verification}</p>
+              </article>
+            ))}
           </article>
         </div>
       </section>

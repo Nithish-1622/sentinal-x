@@ -1,11 +1,14 @@
 package com.sentinelx.workspace.api;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.TreeMap;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
@@ -44,23 +47,42 @@ public class WorkspaceController {
 
     @PostMapping("/projects")
     public Map<String, Object> createProject(@RequestBody Map<String, Object> body) {
+        String name = projectText(body, "name", "", 255);
+        String domain = projectText(body, "domain", "automotive", 100);
+        String scope = projectText(body, "scope", "", 2000);
+        if (name.isBlank() || domain.isBlank()) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Project name and domain must not be blank");
+        }
         String id = UUID.randomUUID().toString();
         jdbc.update("""
                 INSERT INTO projects (id, name, domain, scope, project_role, archived_at, created_at)
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
-                id, value(body, "name", "Untitled project"), value(body, "domain", "automotive"),
-                value(body, "scope", ""), "engineer", null, Instant.now().toString());
+                id, name, domain, scope, "engineer", null, Instant.now().toString());
         return jdbc.queryForMap("""
                 SELECT id, name, domain, scope, project_role AS role, archived_at FROM projects WHERE id = ?
                 """, id);
+    }
+
+    @PostMapping("/projects/{projectId}/archive")
+    public Map<String, Object> archiveProject(@PathVariable String projectId) {
+        requireProject(projectId);
+        jdbc.update("""
+                UPDATE projects SET archived_at = COALESCE(archived_at, ?) WHERE id = ?
+                """, Instant.now().toString(), projectId);
+        return jdbc.queryForMap("""
+                SELECT id, name, domain, scope, project_role AS role, archived_at
+                FROM projects WHERE id = ?
+                """, projectId);
     }
 
     @GetMapping("/projects/{projectId}/artifacts")
     public List<Map<String, Object>> artifacts(@PathVariable String projectId) {
         requireProject(projectId);
         return jdbc.queryForList("""
-                SELECT id, project_id, logical_path, kind, content_hash, status, created_at
+                SELECT id, project_id, logical_path, kind, content_hash, status, created_at,
+                       storage_key, byte_size
                 FROM artifacts WHERE project_id = ? ORDER BY created_at, id
                 """, projectId);
     }
@@ -68,18 +90,31 @@ public class WorkspaceController {
     @PostMapping("/projects/{projectId}/artifacts")
     public Map<String, Object> registerArtifact(@PathVariable String projectId,
                                                 @RequestBody Map<String, Object> body) {
-        requireProject(projectId);
+        requireActiveProject(projectId);
+        String storageKey = value(body, "storage_key", "");
+        String storagePrefix = "projects/" + projectId + "/";
+        String storedHash = storageKey.startsWith(storagePrefix)
+                ? storageKey.substring(storagePrefix.length()) : "";
+        String contentHash = value(body, "content_hash", "");
+        long byteSize = artifactByteSize(body.get("byte_size"));
+        if (!isSha256Hex(storedHash) || !contentHash.equals("sha256:" + storedHash)
+                || byteSize < 1) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Artifact must reference a stored project-scoped object and a valid byte size");
+        }
         String id = UUID.randomUUID().toString();
         String createdAt = Instant.now().toString();
         jdbc.update("""
-                INSERT INTO artifacts (id, project_id, logical_path, kind, content_hash, status, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO artifacts (id, project_id, logical_path, kind, content_hash, status, created_at,
+                                       storage_key, byte_size)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 id, projectId, value(body, "logical_path", "fixture.json"),
-                value(body, "kind", "application/json"), value(body, "content_hash", "unknown"),
-                "registered", createdAt);
+                value(body, "kind", "application/json"), contentHash,
+                "registered", createdAt, storageKey, byteSize);
         return jdbc.queryForMap("""
-                SELECT id, project_id, logical_path, kind, content_hash, status, created_at
+                SELECT id, project_id, logical_path, kind, content_hash, status, created_at,
+                       storage_key, byte_size
                 FROM artifacts WHERE id = ?
                 """, id);
     }
@@ -88,50 +123,53 @@ public class WorkspaceController {
     public List<Map<String, Object>> snapshots(@PathVariable String projectId) {
         requireProject(projectId);
         return jdbc.queryForList("""
-                SELECT id, project_id, schema_version, canonical_digest, coverage_flags, status, published_at
+                SELECT id, project_id, schema_version, canonical_digest, coverage_flags,
+                       snapshot_payload, status, published_at
                 FROM snapshots WHERE project_id = ? ORDER BY published_at, id
                 """, projectId);
+    }
+
+    @GetMapping("/projects/{projectId}/snapshots/{snapshotId}")
+    public Map<String, Object> snapshot(@PathVariable String projectId, @PathVariable String snapshotId) {
+        requireProject(projectId);
+        try {
+            return jdbc.queryForMap("""
+                    SELECT id, project_id, schema_version, canonical_digest, coverage_flags,
+                           snapshot_payload, status, published_at
+                    FROM snapshots WHERE project_id = ? AND id = ?
+                    """, projectId, snapshotId);
+        } catch (org.springframework.dao.EmptyResultDataAccessException exception) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown snapshot");
+        }
     }
 
     @PostMapping("/projects/{projectId}/snapshots")
     public Map<String, Object> publishSnapshot(@PathVariable String projectId,
                                                @RequestBody Map<String, Object> body) {
-        requireProject(projectId);
+        requireActiveProject(projectId);
         String id = UUID.randomUUID().toString();
         String canonicalDigest = sha256Canonical(body);
+        String snapshotPayload = canonicalJson(body);
         String coverageFlags = body.getOrDefault("coverage_flags", List.of()).toString();
         String publishedAt = Instant.now().toString();
         jdbc.update("""
-                INSERT INTO snapshots (id, project_id, schema_version, canonical_digest, coverage_flags, status, published_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO snapshots (id, project_id, schema_version, canonical_digest,
+                                       coverage_flags, snapshot_payload, status, published_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                id, projectId, "1.0", canonicalDigest, coverageFlags, "published", publishedAt);
+                id, projectId, "1.0", canonicalDigest, coverageFlags, snapshotPayload, "published", publishedAt);
         return jdbc.queryForMap("""
-                SELECT id, project_id, schema_version, canonical_digest, coverage_flags, status, published_at
+                SELECT id, project_id, schema_version, canonical_digest, coverage_flags,
+                       snapshot_payload, status, published_at
                 FROM snapshots WHERE id = ?
                 """, id);
     }
 
     @PostMapping("/projects/{projectId}/approvals")
-    public Map<String, Object> approve(@PathVariable String projectId,
-                                       @RequestBody Map<String, Object> body) {
-        requireProject(projectId);
-        if (!"reviewer".equals(body.get("role"))) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
-                    "Only a reviewer may approve test plans");
-        }
-        String id = UUID.randomUUID().toString();
-        String timestamp = Instant.now().toString();
-        jdbc.update("""
-                INSERT INTO approvals (id, project_id, actor, subject_kind, subject_digest, outcome, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """,
-                id, projectId, value(body, "actor", "unknown"), "test_plan",
-                value(body, "subject_digest", ""), "approved", timestamp);
-        return jdbc.queryForMap("""
-                SELECT id, project_id, actor, subject_kind, subject_digest, outcome, created_at AS timestamp
-                FROM approvals WHERE id = ?
-                """, id);
+    public void approve(@PathVariable String projectId) {
+        requireActiveProject(projectId);
+        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
+                "Approval is disabled until reviewer identity is authenticated");
     }
 
     @GetMapping("/projects/{projectId}/overview")
@@ -139,9 +177,16 @@ public class WorkspaceController {
         requireProject(projectId);
         long artifactCount = count("artifacts", projectId);
         long snapshotCount = count("snapshots", projectId);
-        return Map.of("project_id", projectId, "artifact_count", artifactCount,
-                "snapshot_count", snapshotCount, "finding_count", 1,
-                "stale_count", 0, "run_count", 0);
+        Map<String, Object> overview = new HashMap<>();
+        overview.put("project_id", projectId);
+        overview.put("artifact_count", artifactCount);
+        overview.put("snapshot_count", snapshotCount);
+        overview.put("finding_count", null);
+        overview.put("stale_count", null);
+        overview.put("run_count", null);
+        overview.put("coverage_flags", List.of(
+                "finding_count_unavailable", "stale_count_unavailable", "run_count_unavailable"));
+        return overview;
     }
 
     @GetMapping("/health/live")
@@ -162,17 +207,52 @@ public class WorkspaceController {
         }
     }
 
+    private void requireActiveProject(String projectId) {
+        requireProject(projectId);
+        Long count = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM projects WHERE id = ? AND archived_at IS NULL
+                """, Long.class, projectId);
+        if (count == null || count == 0) {
+            throw new ResponseStatusException(HttpStatus.GONE, "Project is archived");
+        }
+    }
+
     private static String value(Map<String, Object> body, String key, String fallback) {
         Object value = body.get(key);
         return value == null ? fallback : value.toString();
     }
 
+    private static String projectText(Map<String, Object> body, String key, String fallback, int maxLength) {
+        Object value = body.get(key);
+        if (value == null) {
+            return fallback;
+        }
+        if (!(value instanceof String text)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Project " + key + " must be a string");
+        }
+        String normalized = text.trim();
+        if (normalized.length() > maxLength) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Project " + key + " exceeds its maximum length");
+        }
+        return normalized;
+    }
+
+    private static long artifactByteSize(Object value) {
+        if (!(value instanceof Number number)) {
+            return -1;
+        }
+        try {
+            long byteSize = new BigDecimal(number.toString()).longValueExact();
+            return byteSize > 0 && byteSize <= 1_000_000 ? byteSize : -1;
+        } catch (NumberFormatException | ArithmeticException exception) {
+            return -1;
+        }
+    }
+
     static String sha256Canonical(Map<String, Object> body) {
-        String canonical = body.entrySet().stream()
-                .sorted(Map.Entry.comparingByKey())
-                .map(entry -> entry.getKey() + "=" + entry.getValue())
-                .reduce((left, right) -> left + "|" + right)
-                .orElse("");
+        String canonical = canonicalJson(body);
         try {
             byte[] digest = MessageDigest.getInstance("SHA-256")
                     .digest(canonical.getBytes(StandardCharsets.UTF_8));
@@ -184,5 +264,72 @@ public class WorkspaceController {
         } catch (NoSuchAlgorithmException exception) {
             throw new IllegalStateException("SHA-256 is unavailable", exception);
         }
+    }
+
+    private static String canonicalJson(Object value) {
+        if (value == null) {
+            return "null";
+        }
+        if (value instanceof String text) {
+            return quoteJson(text);
+        }
+        if (value instanceof Boolean || value instanceof Number) {
+            return value.toString();
+        }
+        if (value instanceof List<?> items) {
+            return items.stream()
+                    .map(WorkspaceController::canonicalJson)
+                    .reduce((left, right) -> left + "," + right)
+                    .map(itemsJson -> "[" + itemsJson + "]")
+                    .orElse("[]");
+        }
+        if (value instanceof Map<?, ?> values) {
+            Map<String, Object> sorted = new TreeMap<>();
+            for (Map.Entry<?, ?> entry : values.entrySet()) {
+                if (!(entry.getKey() instanceof String key)) {
+                    throw new IllegalArgumentException("Snapshot object keys must be strings");
+                }
+                sorted.put(key, entry.getValue());
+            }
+            return sorted.entrySet().stream()
+                    .map(entry -> quoteJson(entry.getKey()) + ":" + canonicalJson(entry.getValue()))
+                    .reduce((left, right) -> left + "," + right)
+                    .map(objectJson -> "{" + objectJson + "}")
+                    .orElse("{}");
+        }
+        throw new IllegalArgumentException("Unsupported snapshot value type");
+    }
+
+    private static String quoteJson(String value) {
+        StringBuilder escaped = new StringBuilder(value.length() + 2).append('"');
+        for (char character : value.toCharArray()) {
+            switch (character) {
+                case '"' -> escaped.append("\\\"");
+                case '\\' -> escaped.append("\\\\");
+                case '\b' -> escaped.append("\\b");
+                case '\f' -> escaped.append("\\f");
+                case '\n' -> escaped.append("\\n");
+                case '\r' -> escaped.append("\\r");
+                case '\t' -> escaped.append("\\t");
+                default -> {
+                    if (character < 0x20) {
+                        escaped.append("\\u");
+                        String hex = Integer.toHexString(character);
+                        escaped.append("0".repeat(4 - hex.length())).append(hex);
+                    } else {
+                        escaped.append(character);
+                    }
+                }
+            }
+        }
+        return escaped.append('"').toString();
+    }
+
+    private static boolean isSha256Hex(String value) {
+        if (value.length() != 64) {
+            return false;
+        }
+        return value.chars().allMatch(character ->
+                character >= '0' && character <= '9' || character >= 'a' && character <= 'f');
     }
 }

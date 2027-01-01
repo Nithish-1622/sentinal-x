@@ -1,0 +1,92 @@
+package com.sentinelx.reasoning.domain;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.mockito.BDDMockito.given;
+
+import com.sentinelx.reasoning.ReasoningApplication;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.web.server.ResponseStatusException;
+
+@SpringBootTest(
+        classes = ReasoningApplication.class,
+        properties = "spring.datasource.url=jdbc:h2:mem:reasoning-test;DB_CLOSE_DELAY=-1")
+class ReasoningPersistenceTest {
+    private static final String SNAPSHOT_PAYLOAD = """
+            {"facts":[
+              {"predicate":"component_present","subject":"TCU","object":"ecu","locator":"$.components[0]","evidence_level":"E3","assertion_kind":"static"},
+              {"predicate":"component_present","subject":"DiagnosticECU","object":"ecu","locator":"$.components[1]","evidence_level":"E3","assertion_kind":"static"},
+              {"predicate":"trust_zone","subject":"TCU","object":"external_connected","locator":"$.components[0].trust_zone","evidence_level":"E3","assertion_kind":"static"},
+              {"predicate":"trust_zone","subject":"DiagnosticECU","object":"diagnostic","locator":"$.components[1].trust_zone","evidence_level":"E3","assertion_kind":"static"},
+              {"predicate":"communicates_with","subject":"TCU","object":"DiagnosticECU","locator":"$.connections[0]","evidence_level":"E3","assertion_kind":"static"}
+            ]}
+            """;
+
+    @Autowired
+    private AssuranceAssessmentService assessmentService;
+    @Autowired
+    private ReasoningRepository repository;
+    @Autowired
+    private JdbcTemplate jdbc;
+    @MockitoBean
+    private SnapshotProvider snapshotProvider;
+
+    @BeforeEach
+    void clearPersistedResults() {
+        jdbc.update("DELETE FROM reasoning_findings");
+        jdbc.update("DELETE FROM reasoning_obligations");
+        jdbc.update("DELETE FROM attack_paths");
+        jdbc.update("DELETE FROM assessments");
+    }
+
+    @Test
+    void persistsAssessmentsFindingsAndPathsAgainstTheirPublishedSnapshot() {
+        given(snapshotProvider.fetch("project-1", "snapshot-1"))
+                .willReturn(new WorkspaceSnapshot(
+                        "snapshot-1", "project-1", digest(SNAPSHOT_PAYLOAD), SNAPSHOT_PAYLOAD));
+
+        var result = assessmentService.assess("project-1", "snapshot-1");
+        var repeatedResult = assessmentService.assess("project-1", "snapshot-1");
+
+        var storedAssessments = repository.assessments("project-1");
+        assertEquals(2, storedAssessments.size());
+        assertTrue(storedAssessments.stream().anyMatch(item -> item.id().equals(result.id())));
+        assertTrue(storedAssessments.stream().anyMatch(item -> item.id().equals(repeatedResult.id())));
+        assertEquals(result.findings().getFirst().id(), repeatedResult.findings().getFirst().id());
+        assertEquals(2, repository.obligations("project-1").size());
+        assertEquals(2, repository.findings("project-1").size());
+        assertEquals(2, repository.paths("project-1").size());
+        assertEquals("snapshot-1", result.snapshotId());
+        var evidence = repository.paths("project-1").getFirst().path("evidence");
+        assertEquals(5, evidence.size());
+        assertEquals("$.connections[0]", evidence.get(4).asText());
+    }
+
+    @Test
+    void rejectsPersistedSnapshotPayloadWhenItsDigestDoesNotMatch() {
+        given(snapshotProvider.fetch("project-1", "snapshot-1"))
+                .willReturn(new WorkspaceSnapshot("snapshot-1", "project-1", digest("{}"), SNAPSHOT_PAYLOAD));
+
+        var exception = assertThrows(ResponseStatusException.class,
+                () -> assessmentService.assess("project-1", "snapshot-1"));
+
+        assertEquals(502, exception.getStatusCode().value());
+        assertTrue(repository.assessments("project-1").isEmpty());
+    }
+
+    private static String digest(String payload) {
+        try {
+            var digest = java.security.MessageDigest.getInstance("SHA-256")
+                    .digest(payload.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return "sha256:" + java.util.HexFormat.of().formatHex(digest);
+        } catch (java.security.NoSuchAlgorithmException exception) {
+            throw new IllegalStateException(exception);
+        }
+    }
+}

@@ -11,5 +11,8 @@ __pycache__/
 .DS_Store
 *.log
 *.tsbuildinfo
+**/data/artifacts/
+/data/reasoning*
+/data/validation/
 Cargo.lock
 !Cargo.lock

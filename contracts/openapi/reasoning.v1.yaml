@@ -1,0 +1,87 @@
+openapi: 3.1.0
+info:
+  title: Sentinel-X Reasoning API
+  version: 1.0.0
+paths:
+  /api/v1/projects/{projectId}/assessments:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: listAssessments
+      responses:
+        "200": { description: Persisted deterministic assessments for this project }
+    post:
+      operationId: assessPublishedSnapshot
+      description: Fetches the snapshot from the workspace service, then analyzes only its persisted facts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [snapshot_id]
+              properties:
+                snapshot_id: { type: string, minLength: 1 }
+      responses:
+        "200": { description: Assessment with persisted paths, findings, derivations and coverage }
+        "404": { description: Project snapshot does not exist }
+        "422": { description: Snapshot payload is not a supported facts document }
+        "503": { description: Workspace snapshot service is unavailable }
+  /api/v1/projects/{projectId}/assessments/{assessmentId}:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: assessmentId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: getAssessment
+      responses:
+        "200": { description: Persisted assessment }
+        "404": { description: Assessment does not exist in this project }
+  /api/v1/projects/{projectId}/findings:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: listFindings
+      responses:
+        "200": { description: Findings derived by persisted assessments; empty before analysis }
+  /api/v1/projects/{projectId}/paths:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: listAttackPaths
+      responses:
+        "200": { description: Paths derived by persisted assessments; empty before analysis }
+  /api/v1/projects/{projectId}/obligations:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: listObligations
+      responses:
+        "200": { description: Derived obligations and their review status; empty before analysis }
+  /api/v1/projects/{projectId}/what-if:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      operationId: runWhatIf
+      responses:
+        "501": { description: What-if analysis is not implemented }
