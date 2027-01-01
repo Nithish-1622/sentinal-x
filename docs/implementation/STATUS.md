@@ -27,7 +27,7 @@ Branch: dev-R (based on origin/main at b806204)
 - Node.js: 24.11.1; npm: 11.6.2. The Node 24 major matches CI, but the exact supported patch is not selected.
 - Python: 3.13.14; `.python-version` selects 3.13 and the locked AI environment sync and tests pass on this version. The technical-spec 3.14.11 seed remains a release compatibility item.
 - uv: 0.14.0 installed and verified; it matches CI and the AI Dockerfile, and `uv sync --locked` passed. This repository pin supersedes the technical-spec seed 0.13.9.
-- Rust/Cargo: not found on PATH or in `%USERPROFILE%\.cargo\bin`; repository and CI pin is 1.101.0, superseding the technical-spec seed 1.100.0.
+- Rust/Cargo: rustc/cargo 1.101.0 are usable with rustup state on `D:\rust-toolchains`; repository and CI pin is 1.101.0, superseding the technical-spec seed 1.100.0. Native compilation is blocked by missing MSVC `link.exe` and incompatible MinGW 6.3.1 `dlltool`.
 - LLVM/Clang: not found; technical-spec candidate is 21.1.8 and is needed for native C/C++ integration work.
 - GNU Make: not found; deferred while local verification uses the existing PowerShell scripts.
 - Docker: 29.4.3; Compose: v5.1.3. The Docker Desktop Linux engine is not running.
@@ -36,7 +36,7 @@ Branch: dev-R (based on origin/main at b806204)
 ## Release blockers
 
 - Exact OCI image digests and full package/security scan results are not yet resolved. The frontend lockfile install audit reported zero vulnerabilities.
-- Rust/Cargo 1.101.0 is not installed locally; provision it when Rust verification is next required. The actual repository pin is 1.101.0, not the technical-spec 1.100.0 seed.
+- Rust/Cargo 1.101.0 is provisioned under `D:\rust-toolchains`, but native workspace tests are blocked locally by missing MSVC `link.exe` and an incompatible MinGW 6.3.1 `dlltool`. The actual repository pin is 1.101.0, not the technical-spec 1.100.0 seed.
 - The AI service is verified on Python 3.13.14 with uv 0.14.0 and the locked environment; Python 3.14.11 compatibility remains unverified for the release baseline.
 - Local Java verification used Oracle JDK 21.0.9 rather than CI's Temurin JDK 21; this is recorded as a toolchain parity limitation, not a local test failure.
 - GNU Make is deferred per the handoff; use PowerShell scripts for local checks. Clang 21.1.8 is only needed for native C/C++ integration work.

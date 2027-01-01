@@ -14,7 +14,7 @@ Repository runtime selections and deviations are recorded in
 | npm | 11.6.2 host | IN_PROGRESS | `npm --version`; bundled version observed, `packageManager` is not pinned |
 | Python | 3.13.14 host | VERIFIED_HOST | `.python-version` selects 3.13; `uv sync --locked` and AI tests passed on 3.13.14. Technical-spec seed 3.14.11 remains unverified for release |
 | uv | 0.14.0 host | VERIFIED_LOCKED | Matches `.github/workflows/ci.yml` and the AI Dockerfile; `uv sync --locked` passed. This selected repository pin supersedes technical-spec seed 0.13.9 |
-| Rust/Cargo | 1.101.0 required, not installed | BLOCKED_LOCAL | `rust-toolchain.toml` and CI select 1.101.0, superseding technical-spec seed 1.100.0; local Rust verification awaits provisioning |
+| Rust/Cargo | 1.101.0 installed; native build blocker | BLOCKED_LOCAL | Toolchain and rustup state were provisioned under `D:\rust-toolchains`; `rustc`/`cargo` report 1.101.0. MSVC lacks `link.exe`, while the available MinGW 6.3.1 `dlltool` cannot create x86-64 import libraries. Workspace tests remain unverified locally. |
 | LLVM/Clang | Not installed | BLOCKED | Technical-spec candidate is 21.1.8; needed for native C/C++ integration validation, not routine AI-service work |
 | GNU Make | Not installed | DEFERRED | User authorized PowerShell scripts for local verification; Make entry points remain unverified |
 | Docker / Compose | 29.4.3 / v5.1.3 host | BLOCKED_RUNTIME | Versions observed; Docker Desktop Linux engine is unavailable |
