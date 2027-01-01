@@ -370,6 +370,9 @@ describe("Sentinel-X Studio", () => {
   });
 
   it("uploads, publishes, drafts revisions, and exports a digest-verified canonical snapshot", async () => {
+    const uploadedFile = new File(['{"components":[]}'], "architecture.json", {
+      type: "application/json",
+    });
     const extractedFacts = [{
       assertion_kind: "static",
       evidence_level: "E3",
@@ -411,7 +414,7 @@ describe("Sentinel-X Studio", () => {
       logical_path: "architecture.json",
       content_hash: "a".repeat(64),
       storage_key: `projects/demo-project/${"a".repeat(64)}`,
-      byte_size: 20,
+      byte_size: uploadedFile.size,
       diagnostics: [],
       facts: extractedFacts,
     };
@@ -619,7 +622,7 @@ describe("Sentinel-X Studio", () => {
     render(<App />);
 
     fireEvent.change(screen.getByLabelText("Engineering artifact"), {
-      target: { files: [new File(['{"components":[]}'], "architecture.json", { type: "application/json" })] },
+      target: { files: [uploadedFile] },
     });
 
     expect(await screen.findByText("50% uploaded")).toBeInTheDocument();
