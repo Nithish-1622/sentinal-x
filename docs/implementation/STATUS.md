@@ -17,7 +17,7 @@ Branch: dev-nith
 | Frontend | IN_PROGRESS | React project create/list/open, upload → extraction → snapshot publish → reasoning/obligation flow, digest-verified canonical snapshot import/export, snapshot-bound Markdown/HTML/CSV assessment exports, actual-data assurance overview, searchable/trust-zone-filtered extracted-fact architecture graph with evidence selection, persistent run history, provider capability label, request-level live consent, draft AI threat proposal, and a counterfactual authorization-mitigation preview; no static sample findings; 7 component tests |
 | Synthetic fixture dataset | IN_PROGRESS | Seven-ECU logical topology matches the manifest and three implemented policies; 15–25 independently labeled weaknesses/control cases are unavailable and explicitly marked BLOCKED; no CAN/UDS frame generation |
 | Demo/Make automation | IN_PROGRESS | Make targets and PowerShell scripts |
-| CI/release verification | IN_PROGRESS | Workflow definition and release gates remain |
+| CI/release verification | IN_PROGRESS | `scripts/test.ps1` passed locally: 63 passed, 1 opt-in live-provider test skipped; Docker/vcan and release gates remain |
 | CI failure follow-up | VERIFIED | Python import-path fix passed locked sync + pytest locally and GitHub Actions run 7 |
 
 ## Environment inventory
@@ -29,7 +29,7 @@ Branch: dev-nith
 - Python: 3.13.3 (seed requires 3.14.11; fallback documented)
 - uv: 0.14.0 (seed 0.13.9; resolve compatibility)
 - Docker: 29.1.3
-- Rust/Cargo: verified; Rust 1.101.0
+- Rust/Cargo: 1.101.0; available in `%USERPROFILE%\.cargo\bin` but not on `PATH`
 - Clang: unavailable on Windows host
 
 ## Release blockers

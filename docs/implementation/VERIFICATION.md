@@ -3,7 +3,7 @@
 | Gate | Status | Command | Result |
 |---|---|---|---|
 | G1 Reproducible build | IN_PROGRESS | Java package, locked Rust release build, frontend production build | Java and Rust package builds passed; frontend production build passed; Docker image builds and PostgreSQL runtime remain blocked by unavailable Linux engine |
-| G2 Contracts | IN_PROGRESS | `powershell -NoProfile -File scripts/test.ps1` | Previous baseline passed 52 tests before the approval-gate change. Post-change workspace controller tests pass (7), frontend tests pass (6), and frontend build passes; full regression count is unverified because the constrained JVM ran out of metaspace while entering reasoning-service tests. |
+| G2 Contracts | IN_PROGRESS | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test.ps1` | Latest full local run passed: 63 tests, 0 failures/errors, 1 opt-in live-provider test skipped. Container-backed and Linux-only contracts remain unverified. |
 | G3 Evidence | IN_PROGRESS | `mvn -f services/reasoning-service/pom.xml test` | Assessment input is fetched from the workspace snapshot API, digest checked, provenance locators retained, and results persisted; no authorization assumption is promoted to implementation evidence |
 | G4 Ingestion | IN_PROGRESS | `cargo test --workspace --locked` | JSON hash, malformed input and topology fact tests |
 | G5 Reasoning | IN_PROGRESS | `mvn -f services/reasoning-service/pom.xml test` | 12 reasoning tests cover three-valued logic, static-vs-declared facts, bounded routes, pending-review obligation persistence and H2 storage; live cross-service/PostgreSQL test remains blocked by Docker |
@@ -44,3 +44,4 @@
 - From `frontend`: `npm test` — 7 passed; `npm run build` — TypeScript check and Vite production build passed with accessible graph search and trust-zone filtering.
 - From `frontend`: `npm test` — 7 passed; `npm run build` — TypeScript check and Vite production build passed with printable HTML report generation; an imported diagnostic containing `<script>` is verified escaped in exported HTML.
 - From `frontend`: `npm test` — 7 passed; `npm run build` — TypeScript check and Vite production build passed with assessment overview counts verified against finding, path, obligation, and risk-state fixture data.
+- Latest `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test.ps1` — exit code 0; Java 23 passed (workspace 8, reasoning 15), Rust 24 passed (artifact 10, simulator 5, validation 9), frontend 7 passed, Python 9 passed and 1 opt-in live-provider test skipped. `npm run build` passed in the same script. Cargo emitted an existing unused `serde_json` dependency warning; Java emitted JDK/Mockito instrumentation deprecation warnings.
