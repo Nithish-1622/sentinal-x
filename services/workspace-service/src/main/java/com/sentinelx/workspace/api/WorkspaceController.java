@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,10 +22,15 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+import tools.jackson.core.JacksonException;
+import tools.jackson.databind.ObjectMapper;
+
 @RestController
 @RequestMapping("/api/v1")
 public class WorkspaceController {
+    private static final int MAX_DIFF_FACTS = 5_000;
     private final JdbcTemplate jdbc;
+    private final ObjectMapper objectMapper = new ObjectMapper();
 
     public WorkspaceController(JdbcTemplate jdbc) {
         this.jdbc = jdbc;
@@ -165,6 +171,51 @@ public class WorkspaceController {
                 """, id);
     }
 
+    @PostMapping("/projects/{projectId}/snapshot-diffs")
+    public Map<String, Object> snapshotDiff(@PathVariable String projectId,
+                                            @RequestBody Map<String, Object> body) {
+        requireProject(projectId);
+        String baseSnapshotId = projectText(body, "base_snapshot_id", "", 128);
+        String currentSnapshotId = projectText(body, "current_snapshot_id", "", 128);
+        if (baseSnapshotId.isBlank() || currentSnapshotId.isBlank()
+                || baseSnapshotId.equals(currentSnapshotId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Distinct base_snapshot_id and current_snapshot_id values are required");
+        }
+
+        Map<String, Object> base = fetchSnapshot(projectId, baseSnapshotId);
+        Map<String, Object> current = fetchSnapshot(projectId, currentSnapshotId);
+        TreeMap<String, Map<String, Object>> baseFacts = snapshotFacts(base);
+        TreeMap<String, Map<String, Object>> currentFacts = snapshotFacts(current);
+
+        List<Map<String, Object>> added = new ArrayList<>();
+        for (Map.Entry<String, Map<String, Object>> entry : currentFacts.entrySet()) {
+            if (!baseFacts.containsKey(entry.getKey())) {
+                added.add(entry.getValue());
+            }
+        }
+        List<Map<String, Object>> removed = new ArrayList<>();
+        for (Map.Entry<String, Map<String, Object>> entry : baseFacts.entrySet()) {
+            if (!currentFacts.containsKey(entry.getKey())) {
+                removed.add(entry.getValue());
+            }
+        }
+
+        Map<String, Object> diff = new HashMap<>();
+        diff.put("project_id", projectId);
+        diff.put("base_snapshot_id", baseSnapshotId);
+        diff.put("base_snapshot_digest", base.get("canonical_digest"));
+        diff.put("current_snapshot_id", currentSnapshotId);
+        diff.put("current_snapshot_digest", current.get("canonical_digest"));
+        diff.put("added_facts", added);
+        diff.put("removed_facts", removed);
+        diff.put("added_count", added.size());
+        diff.put("removed_count", removed.size());
+        diff.put("test_selection_status", "not_computed");
+        diff.put("stale_assessment_status", "not_tracked");
+        return diff;
+    }
+
     @PostMapping("/projects/{projectId}/approvals")
     public void approve(@PathVariable String projectId) {
         requireActiveProject(projectId);
@@ -215,6 +266,65 @@ public class WorkspaceController {
         if (count == null || count == 0) {
             throw new ResponseStatusException(HttpStatus.GONE, "Project is archived");
         }
+    }
+
+    private Map<String, Object> fetchSnapshot(String projectId, String snapshotId) {
+        try {
+            return jdbc.queryForMap("""
+                    SELECT id, project_id, canonical_digest, snapshot_payload
+                    FROM snapshots WHERE project_id = ? AND id = ?
+                    """, projectId, snapshotId);
+        } catch (org.springframework.dao.EmptyResultDataAccessException exception) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown project snapshot");
+        }
+    }
+
+    private TreeMap<String, Map<String, Object>> snapshotFacts(Map<String, Object> snapshot) {
+        Object parsed;
+        try {
+            parsed = objectMapper.readValue(snapshot.get("snapshot_payload").toString(), Object.class);
+        } catch (JacksonException exception) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Snapshot payload is not valid JSON", exception);
+        }
+        if (!(parsed instanceof Map<?, ?> payload) || !(payload.get("facts") instanceof List<?> facts)) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Snapshot payload must contain a facts array");
+        }
+        Map<String, Object> typedPayload = new TreeMap<>();
+        for (Map.Entry<?, ?> entry : payload.entrySet()) {
+            if (!(entry.getKey() instanceof String key)) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "Snapshot payload keys must be strings");
+            }
+            typedPayload.put(key, entry.getValue());
+        }
+        if (!sha256Canonical(typedPayload).equals(snapshot.get("canonical_digest"))) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Snapshot payload does not match its canonical digest");
+        }
+        if (facts.size() > MAX_DIFF_FACTS) {
+            throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                    "Snapshot exceeds the semantic diff fact limit");
+        }
+
+        TreeMap<String, Map<String, Object>> indexedFacts = new TreeMap<>();
+        for (Object fact : facts) {
+            if (!(fact instanceof Map<?, ?> rawFact)) {
+                throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                        "Snapshot facts must be JSON objects");
+            }
+            Map<String, Object> typedFact = new TreeMap<>();
+            for (Map.Entry<?, ?> entry : rawFact.entrySet()) {
+                if (!(entry.getKey() instanceof String key)) {
+                    throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
+                            "Snapshot fact keys must be strings");
+                }
+                typedFact.put(key, entry.getValue());
+            }
+            indexedFacts.put(canonicalJson(typedFact), typedFact);
+        }
+        return indexedFacts;
     }
 
     private static String value(Map<String, Object> body, String key, String fallback) {

@@ -125,6 +125,59 @@ paths:
       responses:
         "200": { description: Published snapshot payload and canonical digest }
         "404": { description: Project or snapshot does not exist }
+  /api/v1/projects/{projectId}/snapshot-diffs:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string }
+    post:
+      operationId: comparePublishedSnapshotFacts
+      description: Returns a semantic set diff of persisted facts in two snapshots belonging to the project. Test selection, stale assessment tracking, reverse dependencies, and publication invalidation are not computed by this endpoint.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [base_snapshot_id, current_snapshot_id]
+              properties:
+                base_snapshot_id: { type: string, minLength: 1, maxLength: 128 }
+                current_snapshot_id: { type: string, minLength: 1, maxLength: 128 }
+      responses:
+        "200":
+          description: Snapshot-bound added and removed fact sets; no test-selection claim.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - project_id
+                  - base_snapshot_id
+                  - base_snapshot_digest
+                  - current_snapshot_id
+                  - current_snapshot_digest
+                  - added_facts
+                  - removed_facts
+                  - added_count
+                  - removed_count
+                  - test_selection_status
+                  - stale_assessment_status
+                properties:
+                  project_id: { type: string }
+                  base_snapshot_id: { type: string }
+                  base_snapshot_digest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
+                  current_snapshot_id: { type: string }
+                  current_snapshot_digest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
+                  added_facts: { type: array, items: { type: object } }
+                  removed_facts: { type: array, items: { type: object } }
+                  added_count: { type: integer, minimum: 0 }
+                  removed_count: { type: integer, minimum: 0 }
+                  test_selection_status: { type: string, enum: [not_computed] }
+                  stale_assessment_status: { type: string, enum: [not_tracked] }
+        "400": { description: Snapshot IDs are missing, invalid, or identical }
+        "404": { description: Project or snapshot does not exist in the requested project }
+        "422": { description: Snapshot is malformed, exceeds the comparison bound, or fails canonical digest verification }
 components:
   schemas:
     Project:
