@@ -12,9 +12,9 @@ Branch: dev-nith
 | Workspace service | IN_PROGRESS | Validated project create/list, idempotent soft-archive, archived-write protection, and JDBC-backed artifact/snapshot records; reviewer approvals fail closed until identity is authenticated; 8 tests |
 | Reasoning service | IN_PROGRESS | Deterministic bounded paths, candidate findings and pending-review obligations derived from digest-checked snapshots; service-owned JDBC persistence and explicit UNKNOWN authorization; 12 tests |
 | Artifact service | IN_PROGRESS | 1 MB bounded raw JSON upload, exact-byte SHA-256, project-scoped immutable file store and extraction diagnostics; 10 tests |
-| AI service | VERIFIED | Offline fixture service and 2 pytest tests |
+| AI service | IN_PROGRESS | Offline fixture remains default; opt-in OpenAI provider uses explicit egress configuration and per-request consent, bounded JSON context, schema-validated draft responses and non-authoritative output; 9 tests pass, live-provider contract is skipped without credentials |
 | Validation service | IN_PROGRESS | Allowlisted dual-oracle state machine, deterministic project-scoped IDs, bounded append-only recovery ledger and retrieval API; approval references explicitly unverified; 14 Rust tests across service, ledger and simulator |
-| Frontend | IN_PROGRESS | React project create/list/open, upload → extraction → snapshot publish → reasoning/obligation flow, digest-verified canonical snapshot import/export, snapshot-bound Markdown assessment report, extracted-fact architecture graph with evidence selection, and persistent run history; no static sample findings; 6 component tests |
+| Frontend | IN_PROGRESS | React project create/list/open, upload → extraction → snapshot publish → reasoning/obligation flow, digest-verified canonical snapshot import/export, snapshot-bound Markdown assessment report, extracted-fact architecture graph with evidence selection, persistent run history, provider capability label, request-level live consent and draft AI threat proposal; no static sample findings; 7 component tests |
 | Synthetic fixture dataset | IN_PROGRESS | Seven-ECU logical topology matches the manifest and three implemented policies; 15–25 independently labeled weaknesses/control cases are unavailable and explicitly marked BLOCKED; no CAN/UDS frame generation |
 | Demo/Make automation | IN_PROGRESS | Make targets and PowerShell scripts |
 | CI/release verification | IN_PROGRESS | Workflow definition and release gates remain |
@@ -44,4 +44,5 @@ Branch: dev-nith
 - Reasoning reads snapshots through the workspace API and verifies the stored payload digest before analysis. HTTP cross-service operation through Compose remains unverified because Docker is unavailable.
 - Artifact originals use the `artifact-data` Compose volume (or `data/artifacts/` for standalone runs); cleanup/retention policy and authenticated access are not implemented.
 - OIDC/RBAC, trusted project membership checks and production-grade internal service credentials remain unimplemented; Compose host ports are loopback-only.
+- Live OpenAI inference is opt-in and was not exercised; the contract test is skipped when provider credentials are absent. AI proposals are not persisted and the service does not independently verify snapshot membership or evidence locators.
 - Cross-language RFC 8785 compatibility for snapshot digests has not been established; the current Java serializer sorts JSON object keys and has deterministic local test vectors only.

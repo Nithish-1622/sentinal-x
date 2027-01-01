@@ -17,3 +17,4 @@ approved technical specification and must remain untrusted until resolved.
 | Spring Boot | 4.2.1 | RESOLVE | Maven resolution required |
 | JGraphT | 1.5.2 | RESOLVE | Maven resolution required |
 | React | 19.2.0 seed | RESOLVE | npm resolution required |
+| OpenAI Python SDK | 3.77.0 | VERIFIED_LOCKED | `services/ai-service/pyproject.toml` and `uv.lock`; live-provider request is opt-in and not executed without credentials |

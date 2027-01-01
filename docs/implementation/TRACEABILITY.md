@@ -20,7 +20,7 @@ Statuses: NOT_STARTED / IN_PROGRESS / VERIFIED / BLOCKED.
 | SX-014 Mitigation studio | NOT_STARTED | |
 | SX-015 Redesigned deliverables | NOT_STARTED | |
 | SX-016 Incremental re-assurance | NOT_STARTED | |
-| SX-017 Copilot | NOT_STARTED | |
+| SX-017 Copilot | IN_PROGRESS | AI service exposes fixture-default and explicitly configured OpenAI providers, request-level consent, bounded JSON context, schema-validated draft responses, and a frontend provider label/consent control/threat proposal view (`services/ai-service/src/sentinelx_ai/main.py`, `services/ai-service/tests/test_api.py`, `frontend/src/App.tsx`, `frontend/src/App.test.tsx`, `contracts/openapi/ai.v1.yaml`); live provider remains unverified without credentials, proposals are not persisted, and evidence/snapshot membership is not independently checked |
 | SX-018 Assurance and reports | IN_PROGRESS | Exports a digest-verified canonical snapshot JSON envelope and a Markdown assessment report bound to the current snapshot/assessment, including findings, paths, obligations, diagnostics and explicit simulation limitations; dashboard, HTML/PDF, SARIF, CSV and revised-artifact bundle exports remain incomplete |
 | SX-019 Workflow/recovery | NOT_STARTED | |
 | SX-020 Security/operations | NOT_STARTED | |

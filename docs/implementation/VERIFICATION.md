@@ -11,7 +11,7 @@
 | G7 Mitigation | NOT_STARTED | | |
 | G8 Change impact | NOT_STARTED | | |
 | G9 Distribution | NOT_STARTED | | |
-| G10 UI | IN_PROGRESS | `Push-Location frontend; npm test; npm run build` | Component tests cover project workflows, upload/assessment, snapshot import/export, assessment report export, graph evidence selection and persisted run history; browser E2E and full accessibility verification remain incomplete |
+| G10 UI | IN_PROGRESS | `Push-Location frontend; npm test; npm run build` | Component tests cover project workflows, upload/assessment, snapshot import/export, assessment report export, graph evidence selection, persisted run history and AI provider/proposal UX; browser E2E and full accessibility verification remain incomplete |
 | G11 Research | IN_PROGRESS | `cargo test --workspace --locked` | Synthetic topology and manifest consistency is tested; independent weakness/control ground truth and comparative evaluation remain blocked |
 | G12 Security | NOT_STARTED | | |
 
@@ -35,3 +35,6 @@
 - `mvn -f services/java/pom.xml package -DskipTests` — both Java service jars packaged.
 - `cargo build --release --locked -p artifact-service -p validation-service` — passed; changed Rust package formatting check passed.
 - `docker compose config -q` — passed. Container startup, Docker image builds, PostgreSQL integration and actual workspace-to-reasoning HTTP flow remain unverified because the Docker Linux engine is unavailable.
+- From `frontend`: `npm test` — 7 passed; `npm run build` — TypeScript check and Vite production build passed. Tests include fixture/live provider status, unchecked external-processing consent, and a non-authoritative fixture proposal request.
+- From `services/ai-service`: `uv run --locked pytest -q` — 9 passed, 1 skipped. The skip is the opt-in live-provider contract test because provider credentials were not configured; mocked provider and no-egress/consent behavior passed.
+- `docker compose config -q` — passed after AI provider environment configuration; service/image startup remains unverified because the Docker Linux engine is unavailable.

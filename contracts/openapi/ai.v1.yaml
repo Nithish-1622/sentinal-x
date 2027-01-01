@@ -1,0 +1,171 @@
+openapi: 3.1.0
+info:
+  title: Sentinel-X AI API
+  version: 1.0.0
+paths:
+  /api/v1/ai/capabilities:
+    get:
+      operationId: getAiCapabilities
+      responses:
+        "200":
+          description: Active provider mode and egress behavior
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                  - provider_mode
+                  - live_provider
+                  - external_egress_enabled
+                  - external_consent_required
+                  - model
+                  - label
+                properties:
+                  provider_mode:
+                    type: string
+                    enum: [fixture, openai]
+                  live_provider:
+                    type: boolean
+                  external_egress_enabled:
+                    type: boolean
+                  external_consent_required:
+                    type: boolean
+                  model:
+                    type: string
+                  label:
+                    type: string
+  /api/v1/projects/{project_id}/ai/proposals:
+    parameters:
+      - name: project_id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+    post:
+      operationId: createAiProposal
+      description: Returns a reviewed-draft candidate. It never mutates authoritative project state.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ProposalRequest"
+      responses:
+        "200":
+          description: Validated, non-authoritative proposal
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ProposalResponse"
+        "403":
+          description: Explicit per-request consent is required for external processing
+        "422":
+          description: Invalid request or project ID mismatch
+        "502":
+          description: Provider unavailable or response failed schema validation
+components:
+  schemas:
+    ProposalRequest:
+      type: object
+      additionalProperties: false
+      required: [kind, project_id, snapshot_id]
+      properties:
+        kind:
+          type: string
+          enum: [fact, threat, test, mitigation, explanation]
+        project_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        snapshot_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        context:
+          type: object
+          description: JSON-only, bounded assessment context; do not send raw artifacts.
+          default: {}
+        allow_external_processing:
+          type: boolean
+          default: false
+    ProposalResponse:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - provider_mode
+        - model
+        - prompt_version
+        - kind
+        - proposal
+        - authoritative
+        - review_required
+      properties:
+        id:
+          type: string
+          format: uuid
+        provider_mode:
+          type: string
+          enum: [fixture, openai]
+        model:
+          type: string
+        prompt_version:
+          type: string
+        kind:
+          type: string
+          enum: [fact, threat, test, mitigation, explanation]
+        proposal:
+          oneOf:
+            - $ref: "#/components/schemas/ThreatProposal"
+            - $ref: "#/components/schemas/TestProposal"
+            - $ref: "#/components/schemas/MitigationProposal"
+            - $ref: "#/components/schemas/FactProposal"
+            - $ref: "#/components/schemas/ExplanationProposal"
+        authoritative:
+          const: false
+        review_required:
+          const: true
+    ThreatProposal:
+      type: object
+      additionalProperties: false
+      required: [title, target, missing_evidence]
+      properties:
+        title: { type: string, minLength: 1, maxLength: 200 }
+        target: { type: string, minLength: 1, maxLength: 128 }
+        missing_evidence:
+          type: array
+          maxItems: 16
+          items: { type: string }
+    TestProposal:
+      type: object
+      additionalProperties: false
+      required: [test_id, adversarial_oracle, benign_oracle]
+      properties:
+        test_id: { type: string, minLength: 1, maxLength: 64 }
+        adversarial_oracle: { type: string, minLength: 1, maxLength: 500 }
+        benign_oracle: { type: string, minLength: 1, maxLength: 500 }
+    MitigationProposal:
+      type: object
+      additionalProperties: false
+      required: [option, functional_check]
+      properties:
+        option: { type: string, minLength: 1, maxLength: 500 }
+        functional_check: { type: string, minLength: 1, maxLength: 500 }
+    FactProposal:
+      type: object
+      additionalProperties: false
+      required: [predicate, truth_state]
+      properties:
+        predicate: { type: string, const: authorization_enforced }
+        truth_state:
+          type: string
+          enum: [satisfied, unsatisfied, unknown]
+    ExplanationProposal:
+      type: object
+      additionalProperties: false
+      required: [summary]
+      properties:
+        summary: { type: string, minLength: 1, maxLength: 1000 }

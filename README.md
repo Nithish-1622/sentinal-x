@@ -30,6 +30,13 @@ make demo
 
 Open `http://localhost:5173`. The UI explicitly labels offline fixture AI and
 logical simulation. It is not a real-CAN or real-vehicle test.
+The AI service uses a deterministic offline fixture by default and sends no
+provider requests. A hosted OpenAI provider is opt-in: set
+`SENTINELX_AI_PROVIDER=openai`, `SENTINELX_EXTERNAL_EGRESS_ENABLED=true`,
+`SENTINELX_OPENAI_API_KEY`, and `SENTINELX_OPENAI_MODEL` in an uncommitted
+`.env` file. Each live proposal request also requires explicit UI consent
+before the selected assessment context is sent outside the service. AI
+responses are schema-validated drafts and never authoritative findings.
 Published service and infrastructure ports bind to loopback only by default;
 the demo does not include OIDC/RBAC or project-membership authorization.
 The demo workspace can import a JSON topology up to 1 MB. Uploaded bytes are

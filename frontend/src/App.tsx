@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Activity, FileSearch, ShieldAlert, TestTube2 } from "lucide-react";
 
 async function postJson<T>(url: string, body: object): Promise<T> {
@@ -123,6 +123,42 @@ const importedSnapshotFields = new Set([
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isAiCapabilities(value: unknown): value is AiCapabilities {
+  if (!isRecord(value)
+      || (value.provider_mode !== "fixture" && value.provider_mode !== "openai")
+      || typeof value.live_provider !== "boolean"
+      || typeof value.external_egress_enabled !== "boolean"
+      || typeof value.external_consent_required !== "boolean"
+      || typeof value.model !== "string"
+      || !value.model
+      || typeof value.label !== "string"
+      || !value.label) {
+    return false;
+  }
+  return value.provider_mode === "fixture"
+    ? !value.live_provider && !value.external_egress_enabled && !value.external_consent_required
+    : value.live_provider && value.external_egress_enabled && value.external_consent_required;
+}
+
+function isThreatProposalResponse(value: unknown): value is ThreatProposalResponse {
+  return isRecord(value)
+    && typeof value.id === "string"
+    && (value.provider_mode === "fixture" || value.provider_mode === "openai")
+    && typeof value.model === "string"
+    && value.model.length > 0
+    && typeof value.prompt_version === "string"
+    && value.prompt_version.length > 0
+    && value.kind === "threat"
+    && value.authoritative === false
+    && value.review_required === true
+    && isRecord(value.proposal)
+    && typeof value.proposal.title === "string"
+    && typeof value.proposal.target === "string"
+    && Array.isArray(value.proposal.missing_evidence)
+    && value.proposal.missing_evidence.length <= 16
+    && value.proposal.missing_evidence.every((item) => typeof item === "string");
 }
 
 function isExtractedFact(value: unknown): value is ExtractedFact {
@@ -276,6 +312,32 @@ type AssessmentResult = {
   search_complete: boolean;
 };
 
+type AiCapabilities = {
+  provider_mode: "fixture" | "openai";
+  live_provider: boolean;
+  external_egress_enabled: boolean;
+  external_consent_required: boolean;
+  model: string;
+  label: string;
+};
+
+type ThreatProposalResponse = {
+  id: string;
+  provider_mode: "fixture" | "openai";
+  model: string;
+  prompt_version: string;
+  kind: "threat";
+  proposal: {
+    title: string;
+    target: string;
+    missing_evidence: string[];
+  };
+  authoritative: false;
+  review_required: true;
+};
+
+type FindingProposal = ThreatProposalResponse & { finding_id: string };
+
 export default function App() {
   const [projectId, setProjectId] = useState("demo-project");
   const [projectName, setProjectName] = useState("Synthetic Automotive Demo");
@@ -303,8 +365,37 @@ export default function App() {
   const [snapshot, setSnapshot] = useState<SnapshotResult | null>(null);
   const [assessment, setAssessment] = useState<AssessmentResult | null>(null);
   const [selectedArchitectureFact, setSelectedArchitectureFact] = useState<ExtractedFact | null>(null);
+  const [aiCapabilities, setAiCapabilities] = useState<AiCapabilities | null>(null);
+  const [aiCapabilitiesError, setAiCapabilitiesError] = useState("");
+  const [aiExternalConsent, setAiExternalConsent] = useState(false);
+  const [aiProposal, setAiProposal] = useState<FindingProposal | null>(null);
+  const [aiProposalBusy, setAiProposalBusy] = useState(false);
+  const [aiProposalError, setAiProposalError] = useState("");
   const projectChangeDisabled = projectBusy || importBusy || irImportBusy
-    || busy || historyBusy || exportBusy || reportBusy;
+    || busy || historyBusy || exportBusy || reportBusy || aiProposalBusy;
+
+  useEffect(() => {
+    let active = true;
+    getJson<unknown>("/api/ai/capabilities")
+      .then((value) => {
+        if (!isAiCapabilities(value)) {
+          throw new Error("AI provider capabilities response is invalid.");
+        }
+        if (active) {
+          setAiCapabilities(value);
+          setAiCapabilitiesError("");
+        }
+      })
+      .catch((e: unknown) => {
+        if (active) {
+          setAiCapabilities(null);
+          setAiCapabilitiesError(e instanceof Error ? e.message : "AI provider status is unavailable.");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   function openProject(project: Project) {
     setProjectId(project.id);
@@ -313,6 +404,9 @@ export default function App() {
     setSnapshot(null);
     setAssessment(null);
     setSelectedArchitectureFact(null);
+    setAiProposal(null);
+    setAiProposalError("");
+    setAiExternalConsent(false);
     setResult(null);
     setRunHistory([]);
     setImportError("");
@@ -404,6 +498,9 @@ export default function App() {
     setSnapshot(null);
     setAssessment(null);
     setSelectedArchitectureFact(null);
+    setAiProposal(null);
+    setAiProposalError("");
+    setAiExternalConsent(false);
     try {
       if (file.size === 0 || file.size > 1_000_000) {
         throw new Error("Choose a non-empty JSON artifact no larger than 1,000,000 bytes.");
@@ -661,6 +758,46 @@ export default function App() {
     }
   }
 
+  async function draftThreatProposal(finding: AssessmentResult["findings"][number]) {
+    if (!snapshot || !aiCapabilities) return;
+
+    const externalConsent = aiExternalConsent;
+    setAiProposalBusy(true);
+    setAiProposalError("");
+    setAiProposal(null);
+    setAiExternalConsent(false);
+    try {
+      const response = await postJson<unknown>(
+        `/api/ai/projects/${encodeURIComponent(projectId)}/ai/proposals`,
+        {
+          kind: "threat",
+          project_id: projectId,
+          snapshot_id: snapshot.id,
+          allow_external_processing: externalConsent,
+          context: {
+            snapshot_digest: snapshot.canonical_digest,
+            finding: {
+              id: finding.id,
+              title: finding.title,
+              classification: finding.classification,
+              disposition: finding.disposition,
+              evidence: finding.evidence,
+              missing_evidence: finding.missing_evidence,
+            },
+          },
+        },
+      );
+      if (!isThreatProposalResponse(response)) {
+        throw new Error("AI provider returned an unsupported proposal.");
+      }
+      setAiProposal({ ...response, finding_id: finding.id });
+    } catch (e) {
+      setAiProposalError(e instanceof Error ? e.message : "Unable to draft an AI proposal.");
+    } finally {
+      setAiProposalBusy(false);
+    }
+  }
+
   const allArchitectureNodes = buildArchitectureNodes(extraction?.facts ?? []);
   const architectureNodes = allArchitectureNodes.slice(0, 100);
   const allArchitectureConnections = extraction?.facts
@@ -681,7 +818,28 @@ export default function App() {
           <button><ShieldAlert /> Findings</button>
           <button><TestTube2 /> Test Lab</button>
         </nav>
-        <div className="mode"><strong>Fixture mode</strong><span>Offline AI / logical simulation</span></div>
+        <div className="mode" role="status" aria-label="AI provider mode">
+          <strong>
+            {aiCapabilities?.label
+              ?? (aiCapabilitiesError ? "AI provider unavailable" : "Checking AI provider")}
+          </strong>
+          <span>
+            {aiCapabilities?.live_provider
+              ? `External model: ${aiCapabilities.model}; each request requires consent.`
+              : aiCapabilities
+                ? "Offline fixture only; not a real model result."
+                : aiCapabilitiesError || "Loading provider capabilities."}
+          </span>
+        </div>
+        {aiCapabilities?.live_provider && <label>
+          <input
+            type="checkbox"
+            checked={aiExternalConsent}
+            onChange={(event) => setAiExternalConsent(event.target.checked)}
+          />
+          Allow the selected finding summary and evidence locators to be sent to
+          {" "}{aiCapabilities.model}. Raw artifacts are not included.
+        </label>}
       </aside>
       <section className="content">
         <header>
@@ -798,6 +956,8 @@ export default function App() {
             {assessment && <section aria-label="Snapshot assurance assessment">
               <h4>Deterministic assessment</h4>
               <p>Assessment <code>{assessment.id}</code> is bound to the published snapshot.</p>
+              {aiCapabilitiesError && <p className="error" role="alert">{aiCapabilitiesError}</p>}
+              {aiProposalError && <p className="error" role="alert">{aiProposalError}</p>}
               {!assessment.findings.length && <p>No candidate findings were derived from the available facts.</p>}
               {assessment.findings.map((finding) => (
                 <article key={finding.id}>
@@ -805,6 +965,26 @@ export default function App() {
                   <p>{finding.classification} — {finding.disposition}; risk {finding.risk_state}</p>
                   <p>Evidence: {finding.evidence.join(", ") || "none"}</p>
                   <p>Missing evidence: {finding.missing_evidence.join(", ") || "none"}</p>
+                  <button
+                    onClick={() => draftThreatProposal(finding)}
+                    disabled={!aiCapabilities
+                      || aiProposalBusy
+                      || (aiCapabilities.live_provider && !aiExternalConsent)}
+                  >
+                    {aiProposalBusy ? "Drafting proposal..." : "Draft AI threat proposal"}
+                  </button>
+                  {aiProposal?.finding_id === finding.id && <section
+                    aria-label={`AI proposal for ${finding.id}`}
+                  >
+                    <p>
+                      {aiProposal.provider_mode === "fixture" ? "Offline fixture" : "Live model"}
+                      {" "}proposal from {aiProposal.model} ({aiProposal.prompt_version}); draft only,
+                      not an authoritative finding.
+                    </p>
+                    <h6>{aiProposal.proposal.title}</h6>
+                    <p>Target: {aiProposal.proposal.target}</p>
+                    <p>Missing evidence: {aiProposal.proposal.missing_evidence.join(", ") || "none stated"}</p>
+                  </section>}
                 </article>
               ))}
               <h5>Derived validation obligations</h5>
