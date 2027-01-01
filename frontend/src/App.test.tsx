@@ -10,6 +10,38 @@ async function sha256(value: string) {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+async function readBlobText(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === "string"
+      ? resolve(reader.result)
+      : reject(new Error("Blob did not produce text."));
+    reader.onerror = () => reject(reader.error ?? new Error("Unable to read blob."));
+    reader.readAsText(blob);
+  });
+}
+
+const fixtureCapabilities = {
+  provider_mode: "fixture",
+  live_provider: false,
+  external_egress_enabled: false,
+  external_consent_required: false,
+  model: "offline-fixture-v1",
+  label: "Fixture mode",
+};
+
+function installFetchMock(
+  fetchMock: (input: RequestInfo | URL, init?: RequestInit) => unknown,
+  capabilities: typeof fixtureCapabilities | Record<string, unknown> = fixtureCapabilities,
+) {
+  vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) => {
+    if (input === "/api/ai/capabilities") {
+      return Promise.resolve({ ok: true, json: async () => capabilities });
+    }
+    return init === undefined ? fetchMock(input) : fetchMock(input, init);
+  }));
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -47,7 +79,7 @@ describe("Sentinel-X Studio", () => {
         ok: true,
         json: async () => ({ ...project, archived_at: "2027-01-01T00:00:00Z" }),
       });
-    vi.stubGlobal("fetch", fetchMock);
+    installFetchMock(fetchMock);
     render(<App />);
 
     fireEvent.click(screen.getByRole("button", { name: "Run synthetic test" }));
@@ -81,7 +113,7 @@ describe("Sentinel-X Studio", () => {
         scope: "",
       }),
     });
-    vi.stubGlobal("fetch", fetchMock);
+    installFetchMock(fetchMock);
     render(<App />);
 
     fireEvent.change(screen.getByLabelText("New project name"), {
@@ -99,15 +131,34 @@ describe("Sentinel-X Studio", () => {
     });
   });
 
-  it("labels the offline fixture and renders the dual oracle", () => {
+  it("labels the offline fixture and renders the dual oracle", async () => {
+    installFetchMock(vi.fn());
     render(<App />);
-    expect(screen.getByText("Fixture mode")).toBeInTheDocument();
+    expect(await screen.findByText("Fixture mode")).toBeInTheDocument();
     expect(screen.getByText(/Unauthorized request is rejected/i)).toBeInTheDocument();
     expect(screen.getByText(/Authorized request succeeds/i)).toBeInTheDocument();
     expect(screen.queryByText("Example fixture finding F-0001")).not.toBeInTheDocument();
   });
 
-  it("uploads, publishes, and exports a digest-verified canonical snapshot", async () => {
+  it("labels live inference and asks for explicit external-processing consent", async () => {
+    const fetchMock = vi.fn();
+    installFetchMock(fetchMock, {
+      ...fixtureCapabilities,
+      provider_mode: "openai",
+      live_provider: true,
+      external_egress_enabled: true,
+      external_consent_required: true,
+      model: "configured-model",
+      label: "Live OpenAI provider",
+    });
+    render(<App />);
+
+    expect(await screen.findByText("Live OpenAI provider")).toBeInTheDocument();
+    expect(screen.getByText(/External model: configured-model/)).toBeInTheDocument();
+    expect(screen.getByRole("checkbox")).not.toBeChecked();
+  });
+
+  it("uploads, publishes, drafts revisions, and exports a digest-verified canonical snapshot", async () => {
     const extractedFacts = [{
       assertion_kind: "static",
       evidence_level: "E3",
@@ -121,6 +172,20 @@ describe("Sentinel-X Studio", () => {
       locator: "$.components[1]",
       object: "ecu",
       predicate: "component_present",
+      subject: "DiagnosticECU",
+    }, {
+      assertion_kind: "static",
+      evidence_level: "E3",
+      locator: "$.components[0].trust_zone",
+      object: "external_connected",
+      predicate: "trust_zone",
+      subject: "TCU",
+    }, {
+      assertion_kind: "static",
+      evidence_level: "E3",
+      locator: "$.components[1].trust_zone",
+      object: "diagnostic",
+      predicate: "trust_zone",
       subject: "DiagnosticECU",
     }, {
       assertion_kind: "static",
@@ -164,9 +229,10 @@ describe("Sentinel-X Studio", () => {
           snapshot_digest: "sha256:published",
           findings: [{
             id: "finding-1",
+            target: "DiagnosticECU",
             classification: "potential_threat",
             disposition: "under_investigation",
-            title: "Potential unauthorized diagnostic access",
+            title: '=1+1, "formula"',
             risk_state: "UNKNOWN",
             evidence: ["$.connections[0]"],
             missing_evidence: ["authorization_enforced"],
@@ -184,14 +250,61 @@ describe("Sentinel-X Studio", () => {
             goal: "External access to diagnostic operations",
             status: "conditional",
             nodes: ["TCU", "DiagnosticECU"],
+            evidence: ["$.connections[0]"],
             prerequisites: [
               { predicate: "route_reachable", state: "SATISFIED" },
               { predicate: "authorization_enforced", state: "UNKNOWN" },
             ],
           }],
-          diagnostics: [],
+          diagnostics: ["<script>unsafe()</script>"],
           coverage_flags: [],
           search_complete: true,
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          id: "proposal-1",
+          provider_mode: "fixture",
+          model: "offline-fixture-v1",
+          prompt_version: "fixture-v1",
+          kind: "threat",
+          proposal: {
+            title: "Potential unauthorized diagnostic access",
+            target: "DiagnosticECU",
+            missing_evidence: ["authorization evidence"],
+          },
+          authoritative: false,
+          review_required: true,
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          project_id: "demo-project",
+          snapshot_id: "snapshot-1",
+          snapshot_digest: "sha256:published",
+          counterfactual_only: true,
+          assumptions: ["authorization_enforced for DiagnosticECU is SATISFIED"],
+          before: [{
+            id: "path-1",
+            goal: "External access to diagnostic operations",
+            status: "conditional",
+            nodes: ["TCU", "DiagnosticECU"],
+            evidence: ["$.connections[0]"],
+            prerequisites: [],
+            search_complete: true,
+          }],
+          after: [{
+            id: "path-1",
+            goal: "External access to diagnostic operations",
+            status: "blocked",
+            nodes: ["TCU", "DiagnosticECU"],
+            evidence: ["$.connections[0]"],
+            prerequisites: [],
+            search_complete: true,
+          }],
+          limitations: ["No revised artifact, build, or simulator run was executed."],
         }),
       })
       .mockResolvedValueOnce({
@@ -206,7 +319,11 @@ describe("Sentinel-X Studio", () => {
           published_at: "2027-01-01T00:00:00Z",
         }),
       });
-    const createObjectUrl = vi.fn(() => "blob:canonical-ir");
+    const createdBlobs: Blob[] = [];
+    const createObjectUrl = vi.fn((blob: Blob) => {
+      createdBlobs.push(blob);
+      return "blob:canonical-ir";
+    });
     const revokeObjectUrl = vi.fn();
     vi.stubGlobal("URL", {
       createObjectURL: createObjectUrl,
@@ -216,7 +333,7 @@ describe("Sentinel-X Studio", () => {
     vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
       downloadName = this.download;
     });
-    vi.stubGlobal("fetch", fetchMock);
+    installFetchMock(fetchMock);
     render(<App />);
 
     fireEvent.change(screen.getByLabelText("Engineering artifact"), {
@@ -224,15 +341,61 @@ describe("Sentinel-X Studio", () => {
     });
 
     await waitFor(() => expect(screen.getByRole("heading", {
-      name: "Potential unauthorized diagnostic access",
+      name: '=1+1, "formula"',
     })).toBeInTheDocument());
     expect(screen.getByText(/authorization_enforced=UNKNOWN/)).toBeInTheDocument();
+    const assuranceOverview = screen.getByRole("region", { name: "Assurance overview" });
+    expect(assuranceOverview).toHaveTextContent("Candidate findings: 1");
+    expect(assuranceOverview).toHaveTextContent("UNKNOWN: 1");
+    expect(assuranceOverview).toHaveTextContent("conditional 1");
+    expect(assuranceOverview).toHaveTextContent("Pending-review obligations: 1 of 1");
+    expect(assuranceOverview).toHaveTextContent("Freshness across snapshots: Not tracked");
     expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(fetchMock.mock.calls[0][0]).toBe("/api/artifact/extractions");
     expect(fetchMock.mock.calls[0][1].body).toBeInstanceOf(File);
     expect(fetchMock.mock.calls[3][0]).toBe("/api/reasoning/projects/demo-project/assessments");
     expect(JSON.parse(fetchMock.mock.calls[3][1].body as string)).toEqual({ snapshot_id: "snapshot-1" });
     expect(screen.getByText(/component_present: TCU/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Draft AI threat proposal" }));
+    expect(await screen.findByRole("region", { name: "AI proposal for finding-1" }))
+      .toHaveTextContent("draft only");
+    const aiRequest = fetchMock.mock.calls[4];
+    expect(aiRequest[0]).toBe("/api/ai/projects/demo-project/ai/proposals");
+    expect(JSON.parse(aiRequest[1].body as string)).toMatchObject({
+      kind: "threat",
+      project_id: "demo-project",
+      snapshot_id: "snapshot-1",
+      allow_external_processing: false,
+      context: {
+        finding: {
+          id: "finding-1",
+          target: "DiagnosticECU",
+          evidence: ["$.connections[0]"],
+        },
+      },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "What-if: enforce authorization" }));
+    expect(await screen.findByRole("region", { name: "Mitigation what-if for finding-1" }))
+      .toHaveTextContent("counterfactual prediction only");
+    const whatIfRequest = fetchMock.mock.calls[5];
+    expect(whatIfRequest[0]).toBe("/api/reasoning/projects/demo-project/what-if");
+    expect(JSON.parse(whatIfRequest[1].body as string)).toEqual({
+      snapshot_id: "snapshot-1",
+      authorization_overrides: [{ target: "DiagnosticECU", state: "SATISFIED" }],
+    });
+    const trustZoneFilter = screen.getByLabelText("Filter by trust zone");
+    fireEvent.change(trustZoneFilter, { target: { value: "diagnostic" } });
+    expect(screen.getByRole("button", {
+      name: /Component DiagnosticECU in trust zone diagnostic/,
+    })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Component TCU in trust zone/ })).not.toBeInTheDocument();
+    fireEvent.change(trustZoneFilter, { target: { value: "all" } });
+    const componentSearch = screen.getByLabelText("Search components");
+    fireEvent.change(componentSearch, { target: { value: "tcu" } });
+    expect(screen.getByRole("button", { name: /Component TCU in trust zone external_connected/ }))
+      .toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Component DiagnosticECU in trust zone/ })).not.toBeInTheDocument();
+    fireEvent.change(componentSearch, { target: { value: "" } });
     fireEvent.keyDown(screen.getByRole("button", {
       name: "Connection TCU to DiagnosticECU; source $.connections[0]",
     }), { key: "Enter" });
@@ -241,13 +404,29 @@ describe("Sentinel-X Studio", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Export canonical IR" }));
     await waitFor(() => expect(downloadName).toBe("sentinelx-snapshot-snapshot-1.json"));
-    expect(fetchMock.mock.calls[4][0])
+    expect(fetchMock.mock.calls[6][0])
       .toBe("/api/workspace/projects/demo-project/snapshots/snapshot-1");
     expect(createObjectUrl).toHaveBeenCalledWith(expect.objectContaining({
       type: "application/json",
       size: expect.any(Number),
     }));
     expect(revokeObjectUrl).toHaveBeenCalledWith("blob:canonical-ir");
+
+    fireEvent.click(screen.getByRole("button", { name: "Export assessment CSV" }));
+    await waitFor(() => expect(downloadName).toBe("sentinelx-assessment-assessment-1.csv"));
+    const csv = await readBlobText(createdBlobs[1]);
+    expect(csv).toContain('"\'=1+1, ""formula"""');
+    expect(csv).toContain('"sha256:published"');
+    expect(csv).toContain('"finding-1"');
+    expect(csv).toContain('"path-1"');
+    expect(csv).toContain('"obligation-1"');
+
+    fireEvent.click(screen.getByRole("button", { name: "Export printable HTML" }));
+    await waitFor(() => expect(downloadName).toBe("sentinelx-assurance-assessment-1.html"));
+    const html = await readBlobText(createdBlobs[2]);
+    expect(html).toContain("&lt;script&gt;unsafe()&lt;/script&gt;");
+    expect(html).not.toContain("<script>unsafe()</script>");
+    expect(html).toContain("browser's Print command");
 
     fetchMock.mockResolvedValueOnce({
       ok: true,
@@ -264,7 +443,7 @@ describe("Sentinel-X Studio", () => {
     fireEvent.click(screen.getByRole("button", { name: "Export canonical IR" }));
     expect(await screen.findByRole("alert"))
       .toHaveTextContent("The stored snapshot payload does not match its canonical digest.");
-    expect(createObjectUrl).toHaveBeenCalledTimes(1);
+    expect(createObjectUrl).toHaveBeenCalledTimes(3);
 
     const snapshotEnvelope = {
       schema_version: "1.0",
@@ -298,10 +477,51 @@ describe("Sentinel-X Studio", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Export assurance report" }));
     await waitFor(() => expect(downloadName).toBe("sentinelx-assurance-assessment-1.md"));
-    expect(createObjectUrl).toHaveBeenNthCalledWith(2, expect.objectContaining({
+    expect(createObjectUrl).toHaveBeenNthCalledWith(4, expect.objectContaining({
       type: "text/markdown",
       size: expect.any(Number),
     }));
+
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        proposal_id: "revision-1",
+        status: "draft",
+        approval_status: "pending_review",
+        parse_status: "passed",
+        build_status: "not_run",
+        logical_path: "architecture.json",
+        base_content_hash: "a".repeat(64),
+        revision_content_hash: "b".repeat(64),
+        storage_key: "proposals/demo-project/base/revision/content",
+        manifest_storage_key: "proposals/demo-project/base/revision/manifest.json",
+        byte_size: 42,
+        changed_paths: ["/components/0/trust_zone"],
+        changed_paths_truncated: false,
+        proposed_facts: extractedFacts,
+      }),
+    });
+    fireEvent.change(screen.getByLabelText("Revised JSON artifact"), {
+      target: {
+        files: [new File(['{"components":[]}'], "architecture-revised.json", {
+          type: "application/json",
+        })],
+      },
+    });
+    const revisionRegion = await screen.findByRole("region", { name: "Revision proposal" });
+    expect(revisionRegion).toHaveTextContent("pending review");
+    expect(revisionRegion).toHaveTextContent("JSON parse passed; build not run");
+    expect(revisionRegion).toHaveTextContent("/components/0/trust_zone");
+    expect(revisionRegion).toHaveTextContent("not part of the active snapshot");
+    const revisionRequest = fetchMock.mock.calls[fetchMock.mock.calls.length - 1];
+    expect(revisionRequest[0]).toBe("/api/artifact/revisions");
+    expect(revisionRequest[1].headers).toMatchObject({
+      "X-Project-Id": "demo-project",
+      "X-Logical-Path": "architecture.json",
+      "X-Base-Content-Hash": "a".repeat(64),
+      "X-Artifact-Kind": "application/json",
+    });
+    expect(revisionRequest[1].body).toBeInstanceOf(File);
   });
 
   it("runs only the synthetic state-machine fixture and discloses unverified approval", async () => {
@@ -329,7 +549,7 @@ describe("Sentinel-X Studio", () => {
         ok: true,
         json: async () => [run],
       });
-    vi.stubGlobal("fetch", fetchMock);
+    installFetchMock(fetchMock);
     render(<App />);
 
     fireEvent.click(screen.getByRole("button", { name: "Run synthetic test" }));
@@ -357,7 +577,7 @@ describe("Sentinel-X Studio", () => {
         approval_verification: "not_verified",
       }],
     });
-    vi.stubGlobal("fetch", fetchMock);
+    installFetchMock(fetchMock);
     render(<App />);
 
     fireEvent.click(screen.getByRole("button", { name: "Refresh history" }));

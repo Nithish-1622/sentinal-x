@@ -1,17 +1,17 @@
 package com.sentinelx.reasoning.api;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.sentinelx.reasoning.domain.AssuranceAssessmentService;
+import com.sentinelx.reasoning.domain.AssuranceAssessmentService.AuthorizationOverride;
+import com.sentinelx.reasoning.domain.AssuranceAssessmentService.WhatIfResult;
 import com.sentinelx.reasoning.domain.DeterministicAssuranceEngine;
 import com.sentinelx.reasoning.domain.ReasoningRepository;
 import java.util.List;
 import org.junit.jupiter.api.Test;
-import org.springframework.web.server.ResponseStatusException;
 
 class ReasoningControllerTest {
     private final AssuranceAssessmentService assessmentService = mock(AssuranceAssessmentService.class);
@@ -40,8 +40,21 @@ class ReasoningControllerTest {
     }
 
     @Test
-    void reportsUnimplementedWhatIfInsteadOfReturningSyntheticPredictions() {
-        assertThrows(ResponseStatusException.class, () -> controller.whatIf("project-1", java.util.Map.of()));
+    void forwardsBoundedWhatIfAssumptionsToTheAssessmentService() {
+        var expected = new WhatIfResult(
+                "project-1", "snapshot-1", digest(), true,
+                List.of("authorization_enforced for DiagnosticECU is SATISFIED"),
+                List.of(), List.of(), List.of("Counterfactual only"));
+        when(assessmentService.whatIf(
+                "project-1", "snapshot-1", List.of(new AuthorizationOverride("DiagnosticECU", "SATISFIED"))))
+                .thenReturn(expected);
+
+        assertEquals(expected, controller.whatIf("project-1",
+                new ReasoningController.WhatIfRequest(
+                        "snapshot-1",
+                        List.of(new ReasoningController.AuthorizationAssumption("DiagnosticECU", "SATISFIED")))));
+        verify(assessmentService).whatIf(
+                "project-1", "snapshot-1", List.of(new AuthorizationOverride("DiagnosticECU", "SATISFIED")));
     }
 
     private static String digest() {

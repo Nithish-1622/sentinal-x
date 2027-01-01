@@ -83,5 +83,96 @@ paths:
         schema: { type: string }
     post:
       operationId: runWhatIf
+      description: >
+        Re-evaluates bounded authorization assumptions against the immutable snapshot.
+        The result is a counterfactual prediction only; no snapshot or assessment is changed.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/WhatIfRequest"
       responses:
-        "501": { description: What-if analysis is not implemented }
+        "200":
+          description: Before/after path prediction; it does not upgrade evidence.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WhatIfResult"
+        "404": { description: Project snapshot does not exist }
+        "422": { description: Invalid or unsupported counterfactual assumption }
+        "503": { description: Workspace snapshot service is unavailable }
+components:
+  schemas:
+    WhatIfRequest:
+      type: object
+      additionalProperties: false
+      required: [snapshot_id, authorization_overrides]
+      properties:
+        snapshot_id: { type: string, minLength: 1, maxLength: 128 }
+        authorization_overrides:
+          type: array
+          minItems: 1
+          maxItems: 32
+          items:
+            $ref: "#/components/schemas/AuthorizationAssumption"
+    AuthorizationAssumption:
+      type: object
+      additionalProperties: false
+      required: [target, state]
+      properties:
+        target: { type: string, minLength: 1, maxLength: 128 }
+        state:
+          type: string
+          enum: [SATISFIED, UNSATISFIED, UNKNOWN]
+    WhatIfResult:
+      type: object
+      additionalProperties: false
+      required:
+        - project_id
+        - snapshot_id
+        - snapshot_digest
+        - counterfactual_only
+        - assumptions
+        - before
+        - after
+        - limitations
+      properties:
+        project_id: { type: string }
+        snapshot_id: { type: string }
+        snapshot_digest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
+        counterfactual_only: { type: boolean, const: true }
+        assumptions:
+          type: array
+          items: { type: string }
+        before:
+          type: array
+          items: { $ref: "#/components/schemas/PathSummary" }
+        after:
+          type: array
+          items: { $ref: "#/components/schemas/PathSummary" }
+        limitations:
+          type: array
+          items: { type: string }
+    PathSummary:
+      type: object
+      required: [id, goal, status, nodes, evidence, prerequisites, search_complete]
+      properties:
+        id: { type: string }
+        goal: { type: string }
+        status: { type: string, enum: [blocked, supported, conditional] }
+        nodes:
+          type: array
+          items: { type: string }
+        evidence:
+          type: array
+          items: { type: string }
+        prerequisites:
+          type: array
+          items:
+            type: object
+            required: [predicate, state]
+            properties:
+              predicate: { type: string }
+              state: { type: string, enum: [SATISFIED, UNSATISFIED, UNKNOWN] }
+        search_complete: { type: boolean }

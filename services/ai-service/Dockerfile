@@ -10,6 +10,6 @@ USER 10005
 WORKDIR /app
 COPY --from=build /app/.venv /app/.venv
 COPY src ./src
-ENV PYTHONPATH=/app/src SENTINELX_FIXTURE_MODE=fixture
+ENV PYTHONPATH=/app/src SENTINELX_AI_PROVIDER=fixture SENTINELX_EXTERNAL_EGRESS_ENABLED=false
 EXPOSE 8085
 ENTRYPOINT ["/app/.venv/bin/uvicorn","sentinelx_ai.main:app","--host","0.0.0.0","--port","8085"]

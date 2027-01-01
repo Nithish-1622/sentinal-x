@@ -30,6 +30,14 @@ make demo
 
 Open `http://localhost:5173`. The UI explicitly labels offline fixture AI and
 logical simulation. It is not a real-CAN or real-vehicle test.
+The AI service uses a deterministic offline fixture by default and sends no
+provider requests. A hosted OpenAI provider is opt-in: set
+`SENTINELX_AI_PROVIDER=openai`, `SENTINELX_EXTERNAL_EGRESS_ENABLED=true`,
+`SENTINELX_OPENAI_API_KEY`, and `SENTINELX_OPENAI_MODEL` in an uncommitted
+`.env` file. Each live proposal request also requires explicit UI consent
+before the selected assessment context is sent outside the service. AI
+responses are schema-validated drafts, are not persisted, and never become
+authoritative findings.
 Published service and infrastructure ports bind to loopback only by default;
 the demo does not include OIDC/RBAC or project-membership authorization.
 The demo workspace can import a JSON topology up to 1 MB. Uploaded bytes are
@@ -41,15 +49,34 @@ facts, retains UNKNOWN authorization unless implementation evidence exists,
 and persists the result in its own database. These are model-based candidate
 findings, not validated vulnerabilities or vehicle observations.
 The imported-fact view includes a bounded, keyboard-accessible topology graph;
-selecting a component or connection displays its source locator. Published
+search and trust-zone filters narrow the displayed components, and selecting a
+component or connection displays its source locator. Published
 snapshots can be exported as a versioned JSON envelope and re-imported for
 read-only validation; the browser checks the supported schema and canonical
 SHA-256 digest before previewing it. The Markdown assessment export is bound
 to the current snapshot and reports actual findings, paths, obligations,
 diagnostics and limitations; simulator run observations remain in separate
 project run history and are not represented as included in that report.
+Findings, paths and obligations can also be exported as a snapshot-bound CSV;
+spreadsheet formula-leading values are neutralized in the export.
+The printable HTML assessment report is self-contained and escapes imported
+text; open it in a browser to print or save as PDF.
+The assessment overview summarizes actual finding/risk-state counts, path
+statuses, pending-review obligations and coverage flags; cross-snapshot
+freshness is explicitly not tracked.
 Candidate paths also produce pending-review dual-oracle obligations; no
 reviewer identity or approval is inferred by the demo.
+The mitigation preview can temporarily assume authorization is satisfied for
+a statically evidenced diagnostic component and compare before/after paths.
+It is a counterfactual prediction only: it does not revise artifacts, run a
+build or simulator, or change stored evidence/findings. Other mitigation
+controls and alternatives are not yet modeled.
+The artifact API separately accepts a JSON revision draft pinned to a stored
+base SHA-256. It preserves the original, stores proposed bytes and a manifest
+under a separate key, and returns bounded JSON-pointer changes plus re-extracted
+facts. The workspace provides a draft-submission control, but this only
+validates JSON syntax; approval, publication, build validation, and simulator
+testing are not implemented.
 The validation service runs an in-process dual-oracle state machine against
 three named synthetic fixtures and returns a deterministic trace. It emits no
 CAN/UDS traffic; results are stored in the validation service's append-only

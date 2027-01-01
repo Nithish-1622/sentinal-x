@@ -3,15 +3,15 @@
 | Gate | Status | Command | Result |
 |---|---|---|---|
 | G1 Reproducible build | IN_PROGRESS | Java package, locked Rust release build, frontend production build | Java and Rust package builds passed; frontend production build passed; Docker image builds and PostgreSQL runtime remain blocked by unavailable Linux engine |
-| G2 Contracts | IN_PROGRESS | `powershell -NoProfile -File scripts/test.ps1` | Previous baseline passed 52 tests before the approval-gate change. Post-change workspace controller tests pass (7), frontend tests pass (6), and frontend build passes; full regression count is unverified because the constrained JVM ran out of metaspace while entering reasoning-service tests. |
+| G2 Contracts | IN_PROGRESS | `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test.ps1` | Latest full local run passed: 67 tests, 0 failures/errors, 1 opt-in live-provider test skipped. Container-backed and Linux-only contracts remain unverified. |
 | G3 Evidence | IN_PROGRESS | `mvn -f services/reasoning-service/pom.xml test` | Assessment input is fetched from the workspace snapshot API, digest checked, provenance locators retained, and results persisted; no authorization assumption is promoted to implementation evidence |
-| G4 Ingestion | IN_PROGRESS | `cargo test --workspace --locked` | JSON hash, malformed input and topology fact tests |
+| G4 Ingestion | IN_PROGRESS | `cargo test --workspace --locked` | JSON hash, malformed input, topology fact, stale-base rejection, draft persistence, original preservation and revision diff tests |
 | G5 Reasoning | IN_PROGRESS | `mvn -f services/reasoning-service/pom.xml test` | 12 reasoning tests cover three-valued logic, static-vs-declared facts, bounded routes, pending-review obligation persistence and H2 storage; live cross-service/PostgreSQL test remains blocked by Docker |
 | G6 Validation | IN_PROGRESS | `cargo test --workspace --locked` | Allowlisted fixtures, project-scoped handler/list/get behavior, malformed-input errors, append/reopen idempotency and partial-tail recovery; approval reference deliberately reported `not_verified` |
-| G7 Mitigation | NOT_STARTED | | |
+| G7 Mitigation | IN_PROGRESS | `mvn -f services/java/pom.xml -pl :reasoning-service -DforkCount=0 test`; `cargo test --locked -p artifact-service`; `Push-Location frontend; npm test; npm run build` | Authorization what-if remains non-persistent. The artifact API and frontend now support digest-pinned JSON revision drafts, preserve the original, report bounded changed paths and re-extract proposed facts; authenticated approval/publication and build/simulator validation remain incomplete. |
 | G8 Change impact | NOT_STARTED | | |
 | G9 Distribution | NOT_STARTED | | |
-| G10 UI | IN_PROGRESS | `Push-Location frontend; npm test; npm run build` | Component tests cover project workflows, upload/assessment, snapshot import/export, assessment report export, graph evidence selection and persisted run history; browser E2E and full accessibility verification remain incomplete |
+| G10 UI | IN_PROGRESS | `Push-Location frontend; npm test; npm run build` | Component tests cover project workflows, upload/assessment, actual-data assurance overview, snapshot import/export, Markdown/printable HTML/CSV exports, graph search/trust-zone filters and evidence selection, revision draft submission, persisted run history, AI provider/proposal UX and counterfactual mitigation preview; browser E2E and full accessibility verification remain incomplete |
 | G11 Research | IN_PROGRESS | `cargo test --workspace --locked` | Synthetic topology and manifest consistency is tested; independent weakness/control ground truth and comparative evaluation remain blocked |
 | G12 Security | NOT_STARTED | | |
 
@@ -35,3 +35,13 @@
 - `mvn -f services/java/pom.xml package -DskipTests` — both Java service jars packaged.
 - `cargo build --release --locked -p artifact-service -p validation-service` — passed; changed Rust package formatting check passed.
 - `docker compose config -q` — passed. Container startup, Docker image builds, PostgreSQL integration and actual workspace-to-reasoning HTTP flow remain unverified because the Docker Linux engine is unavailable.
+- From `frontend`: `npm test` — 7 passed; `npm run build` — TypeScript check and Vite production build passed. Tests include fixture/live provider status, unchecked external-processing consent, and a non-authoritative fixture proposal request.
+- From `services/ai-service`: `uv run --locked pytest -q` — 9 passed, 1 skipped. The skip is the opt-in live-provider contract test because provider credentials were not configured; mocked provider and no-egress/consent behavior passed.
+- `docker compose config -q` — passed after AI provider environment configuration; service/image startup remains unverified because the Docker Linux engine is unavailable.
+- `mvn -f services/java/pom.xml -pl :reasoning-service -DforkCount=0 test` — 15 passed, 0 failures/errors/skips, including counterfactual non-persistence, invalid-target rejection, and engine behavior.
+- From `frontend`: `npm test` — 7 passed; `npm run build` — TypeScript check and Vite production build passed with the mitigation preview flow.
+- From `frontend`: `npm test` — 7 passed; `npm run build` — TypeScript check and Vite production build passed with snapshot-bound CSV export and formula-cell neutralization.
+- From `frontend`: `npm test` — 7 passed; `npm run build` — TypeScript check and Vite production build passed with accessible graph search and trust-zone filtering.
+- From `frontend`: `npm test` — 7 passed; `npm run build` — TypeScript check and Vite production build passed with printable HTML report generation; an imported diagnostic containing `<script>` is verified escaped in exported HTML.
+- From `frontend`: `npm test` — 7 passed; `npm run build` — TypeScript check and Vite production build passed with assessment overview counts verified against finding, path, obligation, and risk-state fixture data.
+- Latest `powershell -NoProfile -ExecutionPolicy Bypass -File scripts\test.ps1` — exit code 0; Java 23 passed (workspace 8, reasoning 15), Rust 28 passed (artifact 14, simulator 5, validation 9), frontend 7 passed, Python 9 passed and 1 opt-in live-provider test skipped. `npm run build` passed in the same script. Cargo emitted an existing unused `serde_json` dependency warning; Java emitted JDK/Mockito instrumentation deprecation warnings.

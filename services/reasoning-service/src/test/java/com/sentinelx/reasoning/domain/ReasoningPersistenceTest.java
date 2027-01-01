@@ -6,6 +6,8 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.BDDMockito.given;
 
 import com.sentinelx.reasoning.ReasoningApplication;
+import com.sentinelx.reasoning.domain.AssuranceAssessmentService.AuthorizationOverride;
+import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -77,6 +79,41 @@ class ReasoningPersistenceTest {
                 () -> assessmentService.assess("project-1", "snapshot-1"));
 
         assertEquals(502, exception.getStatusCode().value());
+        assertTrue(repository.assessments("project-1").isEmpty());
+    }
+
+    @Test
+    void counterfactualPredictionDoesNotPersistOrPromoteSnapshotEvidence() {
+        given(snapshotProvider.fetch("project-1", "snapshot-1"))
+                .willReturn(new WorkspaceSnapshot(
+                        "snapshot-1", "project-1", digest(SNAPSHOT_PAYLOAD), SNAPSHOT_PAYLOAD));
+        var baseline = assessmentService.assess("project-1", "snapshot-1");
+
+        var prediction = assessmentService.whatIf(
+                "project-1", "snapshot-1",
+                List.of(new AuthorizationOverride("DiagnosticECU", "SATISFIED")));
+
+        assertTrue(prediction.counterfactualOnly());
+        assertEquals("conditional", prediction.before().getFirst().status());
+        assertEquals("blocked", prediction.after().getFirst().status());
+        assertTrue(prediction.limitations().stream().anyMatch(value -> value.contains("No revised artifact")));
+        assertEquals(1, repository.assessments("project-1").size());
+        assertEquals(1, repository.paths("project-1").size());
+        assertEquals(baseline.paths().getFirst().status(),
+                repository.assessment("project-1", baseline.id()).orElseThrow().paths().getFirst().status());
+    }
+
+    @Test
+    void rejectsAuthorizationAssumptionsOutsideDiagnosticComponents() {
+        given(snapshotProvider.fetch("project-1", "snapshot-1"))
+                .willReturn(new WorkspaceSnapshot(
+                        "snapshot-1", "project-1", digest(SNAPSHOT_PAYLOAD), SNAPSHOT_PAYLOAD));
+
+        var exception = assertThrows(ResponseStatusException.class,
+                () -> assessmentService.whatIf(
+                        "project-1", "snapshot-1", List.of(new AuthorizationOverride("TCU", "SATISFIED"))));
+
+        assertEquals(422, exception.getStatusCode().value());
         assertTrue(repository.assessments("project-1").isEmpty());
     }
 

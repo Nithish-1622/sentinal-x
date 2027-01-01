@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class DeterministicAssuranceEngineTest {
@@ -47,6 +48,23 @@ class DeterministicAssuranceEngineTest {
         assertEquals("supported", result.paths().getFirst().status());
         assertEquals(1, result.findings().size());
         assertEquals("potential_threat", result.findings().getFirst().classification());
+    }
+
+    @Test
+    void counterfactualAssumptionChangesPredictionWithoutChangingStaticAssessment() {
+        var facts = routeFacts("declared");
+        var before = engine.analyze("project-1", "snapshot-1", digest(), facts);
+        var predicted = engine.analyze(
+                "project-1", "snapshot-1", digest(), facts,
+                Map.of("DiagnosticECU", TruthState.SATISFIED));
+        var unchanged = engine.analyze("project-1", "snapshot-1", digest(), facts);
+
+        assertEquals("conditional", before.paths().getFirst().status());
+        assertEquals("blocked", predicted.paths().getFirst().status());
+        assertEquals("SATISFIED", predicted.paths().getFirst().prerequisites().getLast().state());
+        assertTrue(predicted.findings().isEmpty());
+        assertEquals("conditional", unchanged.paths().getFirst().status());
+        assertEquals("UNKNOWN", unchanged.paths().getFirst().prerequisites().getLast().state());
     }
 
     @Test
