@@ -140,6 +140,53 @@ describe("Sentinel-X Studio", () => {
     expect(screen.queryByText("Example fixture finding F-0001")).not.toBeInTheDocument();
   });
 
+  it("loads the versioned offline knowledge references with disclosed scope", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        pack_id: "sentinelx.automotive-diagnostics",
+        version: "1.0.0",
+        title: "Automotive diagnostic access — offline reference subset",
+        coverage: "one offline mapping linked to the synthetic diagnostic-access rule",
+        source_policy: "Reference identifiers and links only.",
+        sources: [{
+          source_id: "CWE-306",
+          taxonomy: "CWE",
+          title: "Missing Authentication for Critical Functionality",
+          uri: "https://cwe.mitre.org/data/definitions/306.html",
+          revision: "CWE 5.1",
+          terms_uri: "https://cwe.mitre.org/about/termsofuse.html",
+          license_note: "Reference only.",
+        }],
+        entries: [{
+          entry_id: "SX-KNOWLEDGE-DIAG-AUTH-001",
+          kind: "candidate_mapping",
+          title: "Unauthenticated diagnostic access",
+          summary: "Unknown authorization needs evidence.",
+          applicability: ["Diagnostic route exists."],
+          rule_ids: ["AUTO-DIAG-001"],
+          taxonomy_refs: ["CWE-306"],
+          mitigation_refs: ["EMB3D-MID-018"],
+          mitigation_pattern: "Test both authorization oracles.",
+          evidence_limit: "Mapping is not proof.",
+        }],
+      }),
+    });
+    installFetchMock(fetchMock);
+    render(<App />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Load offline knowledge pack" }));
+
+    const details = await screen.findByRole("region", { name: "Knowledge pack details" });
+    expect(details).toHaveTextContent("Version 1.0.0");
+    expect(details).toHaveTextContent("one offline mapping linked to the synthetic diagnostic-access rule");
+    expect(details).toHaveTextContent("AUTO-DIAG-001");
+    expect(details).toHaveTextContent("CWE-306");
+    expect(details).toHaveTextContent("Mapping is not proof.");
+    expect(fetchMock.mock.calls[0][0])
+      .toBe("/api/reasoning/knowledge/packs/sentinelx.automotive-diagnostics");
+  });
+
   it("labels live inference and asks for explicit external-processing consent", async () => {
     const fetchMock = vi.fn();
     installFetchMock(fetchMock, {
@@ -236,6 +283,7 @@ describe("Sentinel-X Studio", () => {
             risk_state: "UNKNOWN",
             evidence: ["$.connections[0]"],
             missing_evidence: ["authorization_enforced"],
+            knowledge_entry_ids: ["SX-KNOWLEDGE-DIAG-AUTH-001"],
           }],
           obligations: [{
             id: "obligation-1",
@@ -420,6 +468,7 @@ describe("Sentinel-X Studio", () => {
     expect(assuranceOverview).toHaveTextContent("conditional 1");
     expect(assuranceOverview).toHaveTextContent("Pending-review obligations: 1 of 1");
     expect(assuranceOverview).toHaveTextContent("Freshness across snapshots: Not tracked");
+    expect(screen.getByText("Knowledge entries: SX-KNOWLEDGE-DIAG-AUTH-001")).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(5);
     expect(fetchMock.mock.calls[0][0]).toBe("/api/artifact/extractions");
     expect(fetchMock.mock.calls[0][1].body).toBeInstanceOf(File);

@@ -42,6 +42,35 @@ type Project = {
   archived_at?: string | null;
 };
 
+type KnowledgePack = {
+  pack_id: string;
+  version: string;
+  title: string;
+  coverage: string;
+  source_policy: string;
+  sources: Array<{
+    source_id: string;
+    taxonomy: string;
+    title: string;
+    uri: string;
+    revision: string;
+    terms_uri: string;
+    license_note: string;
+  }>;
+  entries: Array<{
+    entry_id: string;
+    kind: string;
+    title: string;
+    summary: string;
+    applicability: string[];
+    rule_ids: string[];
+    taxonomy_refs: string[];
+    mitigation_refs: string[];
+    mitigation_pattern: string;
+    evidence_limit: string;
+  }>;
+};
+
 type ExtractedFact = {
   predicate: string;
   subject: string;
@@ -183,6 +212,40 @@ const importedSnapshotFields = new Set([
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isKnowledgePack(value: unknown): value is KnowledgePack {
+  return isRecord(value)
+    && typeof value.pack_id === "string"
+    && typeof value.version === "string"
+    && typeof value.title === "string"
+    && typeof value.coverage === "string"
+    && typeof value.source_policy === "string"
+    && Array.isArray(value.sources)
+    && value.sources.every((source) => isRecord(source)
+      && typeof source.source_id === "string"
+      && typeof source.taxonomy === "string"
+      && typeof source.title === "string"
+      && typeof source.uri === "string"
+      && source.uri.startsWith("https://")
+      && typeof source.revision === "string"
+      && typeof source.terms_uri === "string"
+      && source.terms_uri.startsWith("https://")
+      && typeof source.license_note === "string")
+    && Array.isArray(value.entries)
+    && value.entries.every((entry) => isRecord(entry)
+      && typeof entry.entry_id === "string"
+      && typeof entry.kind === "string"
+      && typeof entry.title === "string"
+      && typeof entry.summary === "string"
+      && Array.isArray(entry.applicability)
+      && entry.applicability.every((item) => typeof item === "string")
+      && Array.isArray(entry.taxonomy_refs)
+      && entry.taxonomy_refs.every((item) => typeof item === "string")
+      && Array.isArray(entry.mitigation_refs)
+      && entry.mitigation_refs.every((item) => typeof item === "string")
+      && typeof entry.mitigation_pattern === "string"
+      && typeof entry.evidence_limit === "string");
 }
 
 function isAiCapabilities(value: unknown): value is AiCapabilities {
@@ -472,6 +535,7 @@ type AssessmentResult = {
     risk_state: string;
     evidence: string[];
     missing_evidence: string[];
+    knowledge_entry_ids: string[];
   }>;
   obligations: Array<{
     id: string;
@@ -725,6 +789,9 @@ export default function App() {
   const [projectBusy, setProjectBusy] = useState(false);
   const [projectError, setProjectError] = useState("");
   const [newProjectName, setNewProjectName] = useState("");
+  const [knowledgePack, setKnowledgePack] = useState<KnowledgePack | null>(null);
+  const [knowledgeBusy, setKnowledgeBusy] = useState(false);
+  const [knowledgeError, setKnowledgeError] = useState("");
   const [result, setResult] = useState<RunResult | null>(null);
   const [runHistory, setRunHistory] = useState<RunResult[]>([]);
   const [historyBusy, setHistoryBusy] = useState(false);
@@ -843,6 +910,25 @@ export default function App() {
       setProjectError(e instanceof Error ? e.message : "Unable to load projects.");
     } finally {
       setProjectBusy(false);
+    }
+  }
+
+  async function loadKnowledgePack() {
+    setKnowledgeBusy(true);
+    setKnowledgeError("");
+    try {
+      const value: unknown = await getJson<unknown>(
+        "/api/reasoning/knowledge/packs/sentinelx.automotive-diagnostics",
+      );
+      if (!isKnowledgePack(value)
+          || value.pack_id !== "sentinelx.automotive-diagnostics") {
+        throw new Error("Knowledge service returned an unsupported pack.");
+      }
+      setKnowledgePack(value);
+    } catch (e) {
+      setKnowledgeError(e instanceof Error ? e.message : "Unable to load offline knowledge.");
+    } finally {
+      setKnowledgeBusy(false);
     }
   }
 
@@ -1521,6 +1607,41 @@ export default function App() {
           </form>
           {projectError && <p className="error" role="alert">{projectError}</p>}
         </section>
+        <section className="import-panel" aria-label="Offline knowledge pack">
+          <h3>Offline knowledge</h3>
+          <p>Curated reference subset; it does not prove a threat or control state.</p>
+          <button onClick={() => { void loadKnowledgePack(); }} disabled={knowledgeBusy}>
+            {knowledgeBusy ? "Loading knowledge..." : "Load offline knowledge pack"}
+          </button>
+          {knowledgeError && <p className="error" role="alert">{knowledgeError}</p>}
+          {knowledgePack && <section aria-label="Knowledge pack details">
+            <h4>{knowledgePack.title}</h4>
+            <p>Version {knowledgePack.version}. {knowledgePack.coverage}</p>
+            <p>{knowledgePack.source_policy}</p>
+            <h5>Reference sources</h5>
+            <ul>{knowledgePack.sources.map((source) => (
+              <li key={source.source_id}>
+                <a href={source.uri} target="_blank" rel="noreferrer noopener">
+                  {source.taxonomy}: {source.title}
+                </a>
+                {" "}({source.revision}).{" "}
+                <a href={source.terms_uri} target="_blank" rel="noreferrer noopener">Terms</a>
+                {" "}{source.license_note}
+              </li>
+            ))}</ul>
+            <h5>Candidate mappings</h5>
+            <ul>{knowledgePack.entries.map((entry) => (
+              <li key={entry.entry_id}>
+                <strong>{entry.title}</strong>
+                <p>{entry.summary}</p>
+                <p>References: {entry.taxonomy_refs.join(", ")}.</p>
+                <p>Applied by deterministic rules: {entry.rule_ids.join(", ")}.</p>
+                <p>Mitigation reference: {entry.mitigation_refs.join(", ")}.</p>
+                <p>{entry.evidence_limit}</p>
+              </li>
+            ))}</ul>
+          </section>}
+        </section>
         <div className="banner">Simulation-only. No real ECU, CAN hardware or vehicle operations.</div>
         <section className="import-panel" aria-labelledby="import-title">
           <h3 id="import-title">Import topology JSON</h3>
@@ -1755,6 +1876,7 @@ export default function App() {
                   <p>{finding.classification} — {finding.disposition}; risk {finding.risk_state}</p>
                   <p>Evidence: {finding.evidence.join(", ") || "none"}</p>
                   <p>Missing evidence: {finding.missing_evidence.join(", ") || "none"}</p>
+                  <p>Knowledge entries: {finding.knowledge_entry_ids.join(", ") || "none"}</p>
                   <button
                     onClick={() => previewAuthorizationMitigation(finding)}
                     disabled={whatIfBusy}

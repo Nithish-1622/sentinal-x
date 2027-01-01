@@ -96,6 +96,12 @@ history in the UI. Reviewer approval is explicitly marked unverified in this
 local demo.
 Only the documented JSON topology subset is extracted; other import formats
 remain unsupported.
+The reasoning service exposes one versioned offline diagnostic-access
+knowledge subset. It links STRIDE, EMB3D, CWE, and CAPEC identifiers to an
+author-written candidate mapping, with source revisions, terms links,
+applicability, mitigation guidance, and evidence limits. The UI labels its
+coverage as narrow. It does not import organization packs, resolve conflicts,
+or claim complete taxonomy coverage; external descriptions are not bundled.
 The bundled synthetic topology contains seven ECUs and is checked against its
 manifest. Independent 15–25 weakness/control labels and comparative research
 results are not yet available; the research evaluation remains blocked.
