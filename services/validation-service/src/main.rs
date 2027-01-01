@@ -249,6 +249,24 @@ async fn health() -> Json<serde_json::Value> {
     }))
 }
 
+async fn readiness(State(state): State<AppState>) -> (StatusCode, Json<serde_json::Value>) {
+    let ready = state.ledger.ready().await;
+    let status = if ready {
+        StatusCode::OK
+    } else {
+        StatusCode::SERVICE_UNAVAILABLE
+    };
+    (
+        status,
+        Json(serde_json::json!({
+            "status": if ready { "ready" } else { "not_ready" },
+            "checks": {
+                "validation_store": if ready { "available" } else { "unavailable" }
+            }
+        })),
+    )
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt().init();
@@ -270,6 +288,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
             get(get_run),
         )
         .route("/health/live", get(health))
+        .route("/health/ready", get(readiness))
         .with_state(state);
     let addr = SocketAddr::from(([0, 0, 0, 0], 8084));
     let listener = tokio::net::TcpListener::bind(addr).await?;
@@ -279,7 +298,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppState, RunRequest, build_run_result, get_run, list_runs, run, valid_sha256};
+    use super::{
+        AppState, RunRequest, build_run_result, get_run, list_runs, readiness, run, valid_sha256,
+    };
     use crate::ledger::RunLedger;
     use axum::http::StatusCode;
     use axum::{Json, extract::Path};
@@ -405,6 +426,31 @@ mod tests {
         assert_eq!(StatusCode::NOT_FOUND, not_found.0);
 
         drop(ledger);
+        tokio::fs::remove_dir_all(directory).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn readiness_tracks_validation_store_availability() {
+        let directory = std::env::temp_dir().join(format!(
+            "sentinelx-validation-readiness-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let path = directory.join("runs.jsonl");
+        let ledger = RunLedger::open(&path).await.unwrap();
+        let state = axum::extract::State(AppState { ledger });
+
+        let (ready_status, ready_body) = readiness(state.clone()).await;
+        assert_eq!(StatusCode::OK, ready_status);
+        assert_eq!("ready", ready_body.0["status"]);
+
+        tokio::fs::remove_file(&path).await.unwrap();
+        let (unavailable_status, unavailable_body) = readiness(state).await;
+        assert_eq!(StatusCode::SERVICE_UNAVAILABLE, unavailable_status);
+        assert_eq!("not_ready", unavailable_body.0["status"]);
+        assert_eq!(
+            "unavailable",
+            unavailable_body.0["checks"]["validation_store"]
+        );
         tokio::fs::remove_dir_all(directory).await.unwrap();
     }
 }
