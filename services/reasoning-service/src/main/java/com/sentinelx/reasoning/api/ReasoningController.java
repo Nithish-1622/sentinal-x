@@ -1,11 +1,17 @@
 package com.sentinelx.reasoning.api;
 
 import com.sentinelx.reasoning.domain.AssuranceAssessmentService;
+import com.sentinelx.reasoning.domain.AssuranceAssessmentService.AuthorizationOverride;
+import com.sentinelx.reasoning.domain.AssuranceAssessmentService.ChangeImpactResult;
+import com.sentinelx.reasoning.domain.AssuranceAssessmentService.WhatIfResult;
 import com.sentinelx.reasoning.domain.DeterministicAssuranceEngine;
 import com.sentinelx.reasoning.domain.ReasoningRepository;
-import tools.jackson.databind.JsonNode;
+import com.sentinelx.reasoning.domain.ReasoningRepository.AssessmentFreshness;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Pattern;
+import jakarta.validation.constraints.Size;
 import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
@@ -16,6 +22,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
+import tools.jackson.databind.JsonNode;
 
 @RestController
 @RequestMapping("/api/v1")
@@ -38,6 +45,11 @@ public class ReasoningController {
         return repository.assessments(projectId);
     }
 
+    @GetMapping("/projects/{projectId}/assessment-freshness")
+    public List<AssessmentFreshness> assessmentFreshness(@PathVariable String projectId) {
+        return repository.assessmentFreshness(projectId);
+    }
+
     @GetMapping("/projects/{projectId}/assessments/{assessmentId}")
     public DeterministicAssuranceEngine.Result assessment(
             @PathVariable String projectId, @PathVariable String assessmentId) {
@@ -51,6 +63,13 @@ public class ReasoningController {
         return assessmentService.assess(projectId, request.snapshotId());
     }
 
+    @PostMapping("/projects/{projectId}/change-impact")
+    public ChangeImpactResult changeImpact(
+            @PathVariable String projectId, @Valid @RequestBody ChangeImpactRequest request) {
+        return assessmentService.changeImpact(
+                projectId, request.baseSnapshotId(), request.currentSnapshotId());
+    }
+
     @GetMapping("/projects/{projectId}/paths")
     public List<JsonNode> paths(@PathVariable String projectId) {
         return repository.paths(projectId);
@@ -62,10 +81,11 @@ public class ReasoningController {
     }
 
     @PostMapping("/projects/{projectId}/what-if")
-    public Map<String, Object> whatIf(
-            @PathVariable String projectId, @RequestBody Map<String, Object> request) {
-        throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED,
-                "What-if analysis is not yet implemented");
+    public WhatIfResult whatIf(
+            @PathVariable String projectId, @Valid @RequestBody WhatIfRequest request) {
+        return assessmentService.whatIf(projectId, request.snapshotId(), request.authorizationOverrides().stream()
+                .map(override -> new AuthorizationOverride(override.target(), override.state()))
+                .toList());
     }
 
     @GetMapping("/health/live")
@@ -74,4 +94,16 @@ public class ReasoningController {
     }
 
     public record AssessmentRequest(@NotBlank String snapshotId) { }
+
+    public record ChangeImpactRequest(
+            @NotBlank @Size(max = 128) String baseSnapshotId,
+            @NotBlank @Size(max = 128) String currentSnapshotId) { }
+
+    public record WhatIfRequest(
+            @NotBlank @Size(max = 128) String snapshotId,
+            @NotEmpty @Size(max = 32) List<@Valid AuthorizationAssumption> authorizationOverrides) { }
+
+    public record AuthorizationAssumption(
+            @NotBlank @Size(max = 128) String target,
+            @NotBlank @Pattern(regexp = "SATISFIED|UNSATISFIED|UNKNOWN") String state) { }
 }

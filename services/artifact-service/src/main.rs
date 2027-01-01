@@ -16,6 +16,7 @@ use std::{
 use tokio::io::AsyncWriteExt;
 
 const MAX_ARTIFACT_BYTES: usize = 1_000_000;
+const MAX_CHANGED_PATHS: usize = 256;
 
 #[derive(Clone)]
 struct AppState {
@@ -32,6 +33,38 @@ struct Extraction {
     byte_size: usize,
     diagnostics: Vec<String>,
     facts: Vec<ExtractedFact>,
+}
+
+#[derive(Clone, Serialize)]
+struct RevisionProposal {
+    proposal_id: String,
+    status: String,
+    approval_status: String,
+    parse_status: String,
+    build_status: String,
+    logical_path: String,
+    base_content_hash: String,
+    revision_content_hash: String,
+    storage_key: String,
+    manifest_storage_key: String,
+    byte_size: usize,
+    changed_paths: Vec<String>,
+    changed_paths_truncated: bool,
+    proposed_facts: Vec<ExtractedFact>,
+}
+
+#[derive(Serialize)]
+struct RevisionManifest {
+    proposal_id: String,
+    project_id: String,
+    logical_path: String,
+    base_content_hash: String,
+    revision_content_hash: String,
+    changed_paths: Vec<String>,
+    changed_paths_truncated: bool,
+    parse_status: String,
+    build_status: String,
+    approval_status: String,
 }
 
 type ApiError = ProblemDetails;
@@ -128,6 +161,181 @@ async fn extract(
     }))
 }
 
+async fn propose_revision(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Json<RevisionProposal>, (StatusCode, Json<ApiError>)> {
+    if body.len() > MAX_ARTIFACT_BYTES {
+        return Err(api_error(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "PAYLOAD_TOO_LARGE",
+            "Artifact exceeds the 1,000,000-byte limit",
+        ));
+    }
+
+    let project_id = required_header(&headers, "x-project-id")?;
+    if !valid_project_id(project_id) {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_PROJECT_ID",
+            "Project ID must contain only ASCII letters, digits, or hyphens",
+        ));
+    }
+
+    let logical_path = required_header(&headers, "x-logical-path")?;
+    if !valid_logical_path(logical_path) {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_LOGICAL_PATH",
+            "Logical path must be a single safe filename no longer than 255 bytes",
+        ));
+    }
+
+    let kind = required_header(&headers, "x-artifact-kind")?;
+    if kind != "application/json" {
+        return Err(api_error(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            "UNSUPPORTED_MEDIA_TYPE",
+            "Only application/json revisions are supported",
+        ));
+    }
+
+    let base_hash = required_header(&headers, "x-base-content-hash")?;
+    if !valid_sha256(base_hash) {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_BASE_HASH",
+            "Base content hash must be a lowercase SHA-256 digest",
+        ));
+    }
+
+    let base_path = state
+        .store_root
+        .join("projects")
+        .join(project_id)
+        .join(base_hash);
+    let original = match tokio::fs::read(&base_path).await {
+        Ok(bytes) => bytes,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            return Err(api_error(
+                StatusCode::NOT_FOUND,
+                "BASE_ARTIFACT_NOT_FOUND",
+                "The requested base artifact does not exist in this project",
+            ));
+        }
+        Err(error) => {
+            tracing::error!(%error, "Failed to read base artifact for revision proposal");
+            return Err(api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "BASE_ARTIFACT_READ_FAILED",
+                "The base artifact could not be read",
+            ));
+        }
+    };
+    if sha256_hex(&original) != base_hash {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            "BASE_ARTIFACT_HASH_MISMATCH",
+            "Stored base artifact does not match the requested digest",
+        ));
+    }
+
+    let original_document =
+        serde_json::from_slice::<serde_json::Value>(&original).map_err(|_| {
+            api_error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "BASE_ARTIFACT_INVALID",
+                "The base artifact is not valid JSON",
+            )
+        })?;
+    let revised_content = std::str::from_utf8(&body).map_err(|_| {
+        api_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "INVALID_UTF8",
+            "The revised artifact must be valid UTF-8 JSON",
+        )
+    })?;
+    let revised_document =
+        serde_json::from_str::<serde_json::Value>(revised_content).map_err(|_| {
+            api_error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "INVALID_JSON",
+                "The revised artifact is not valid JSON",
+            )
+        })?;
+
+    let mut changed_paths = Vec::new();
+    let mut changed_paths_truncated = false;
+    collect_changed_paths(
+        &original_document,
+        &revised_document,
+        "",
+        &mut changed_paths,
+        &mut changed_paths_truncated,
+    );
+    changed_paths.sort();
+
+    let revision_hash = sha256_hex(&body);
+    let proposal_id =
+        sha256_hex(format!("{project_id}:{base_hash}:{revision_hash}:{logical_path}").as_bytes());
+    let manifest = RevisionManifest {
+        proposal_id: proposal_id.clone(),
+        project_id: project_id.to_string(),
+        logical_path: logical_path.to_string(),
+        base_content_hash: base_hash.to_string(),
+        revision_content_hash: revision_hash.clone(),
+        changed_paths: changed_paths.clone(),
+        changed_paths_truncated,
+        parse_status: "passed".to_string(),
+        build_status: "not_run".to_string(),
+        approval_status: "pending_review".to_string(),
+    };
+    let manifest_bytes = serde_json::to_vec(&manifest).map_err(|error| {
+        tracing::error!(%error, "Failed to encode revision proposal manifest");
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "REVISION_MANIFEST_FAILED",
+            "The revision proposal manifest could not be encoded",
+        )
+    })?;
+    let (storage_key, manifest_storage_key) = persist_proposal(
+        &state.store_root,
+        project_id,
+        base_hash,
+        &revision_hash,
+        &proposal_id,
+        &body,
+        &manifest_bytes,
+    )
+    .await
+    .map_err(|error| {
+        tracing::error!(%error, "Failed to persist revision proposal");
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "REVISION_STORE_FAILED",
+            "The revision proposal could not be stored",
+        )
+    })?;
+
+    Ok(Json(RevisionProposal {
+        proposal_id,
+        status: "draft".to_string(),
+        approval_status: "pending_review".to_string(),
+        parse_status: "passed".to_string(),
+        build_status: "not_run".to_string(),
+        logical_path: logical_path.to_string(),
+        base_content_hash: base_hash.to_string(),
+        revision_content_hash: revision_hash,
+        storage_key,
+        manifest_storage_key,
+        byte_size: body.len(),
+        changed_paths,
+        changed_paths_truncated,
+        proposed_facts: extract_json_facts(kind, revised_content),
+    }))
+}
+
 fn required_header<'a>(
     headers: &'a HeaderMap,
     name: &'static str,
@@ -151,6 +359,13 @@ fn valid_project_id(value: &str) -> bool {
         && value
             .bytes()
             .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
+fn valid_sha256(value: &str) -> bool {
+    value.len() == 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
 fn valid_logical_path(value: &str) -> bool {
@@ -216,6 +431,121 @@ async fn persist_original(
     }
 
     Ok(format!("projects/{project_id}/{content_hash}"))
+}
+
+async fn persist_proposal(
+    store_root: &Path,
+    project_id: &str,
+    base_hash: &str,
+    revision_hash: &str,
+    proposal_id: &str,
+    content: &[u8],
+    manifest: &[u8],
+) -> io::Result<(String, String)> {
+    let directory = store_root
+        .join("proposals")
+        .join(project_id)
+        .join(base_hash)
+        .join(proposal_id);
+    tokio::fs::create_dir_all(&directory).await?;
+    let content_path = directory.join(revision_hash);
+    let manifest_path = directory.join("manifest.json");
+    persist_immutable(&content_path, content).await?;
+    persist_immutable(&manifest_path, manifest).await?;
+
+    Ok((
+        format!("proposals/{project_id}/{base_hash}/{proposal_id}/{revision_hash}"),
+        format!("proposals/{project_id}/{base_hash}/{proposal_id}/manifest.json"),
+    ))
+}
+
+async fn persist_immutable(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    match tokio::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+        .await
+    {
+        Ok(mut file) => {
+            if let Err(error) = file.write_all(bytes).await {
+                drop(file);
+                cleanup_partial(path).await;
+                return Err(error);
+            }
+            if let Err(error) = file.sync_all().await {
+                drop(file);
+                cleanup_partial(path).await;
+                return Err(error);
+            }
+        }
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            if tokio::fs::read(path).await? != bytes {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "Stored revision data does not match its content digest",
+                ));
+            }
+        }
+        Err(error) => return Err(error),
+    }
+    Ok(())
+}
+
+fn collect_changed_paths(
+    before: &serde_json::Value,
+    after: &serde_json::Value,
+    path: &str,
+    changed_paths: &mut Vec<String>,
+    truncated: &mut bool,
+) {
+    if before == after || *truncated {
+        return;
+    }
+
+    match (before, after) {
+        (serde_json::Value::Object(before), serde_json::Value::Object(after)) => {
+            let mut keys = std::collections::BTreeSet::new();
+            keys.extend(before.keys());
+            keys.extend(after.keys());
+            for key in keys {
+                let child_path = format!("{path}/{}", key.replace('~', "~0").replace('/', "~1"));
+                match (before.get(key), after.get(key)) {
+                    (Some(before), Some(after)) => {
+                        collect_changed_paths(before, after, &child_path, changed_paths, truncated)
+                    }
+                    _ => push_changed_path(&child_path, changed_paths, truncated),
+                }
+                if *truncated {
+                    return;
+                }
+            }
+        }
+        (serde_json::Value::Array(before), serde_json::Value::Array(after))
+            if before.len() == after.len() =>
+        {
+            for (index, (before, after)) in before.iter().zip(after).enumerate() {
+                collect_changed_paths(
+                    before,
+                    after,
+                    &format!("{path}/{index}"),
+                    changed_paths,
+                    truncated,
+                );
+                if *truncated {
+                    return;
+                }
+            }
+        }
+        _ => push_changed_path(path, changed_paths, truncated),
+    }
+}
+
+fn push_changed_path(path: &str, changed_paths: &mut Vec<String>, truncated: &mut bool) {
+    if changed_paths.len() == MAX_CHANGED_PATHS {
+        *truncated = true;
+    } else {
+        changed_paths.push(path.to_string());
+    }
 }
 
 async fn cleanup_partial(path: &Path) {
@@ -335,16 +665,21 @@ async fn health() -> Json<serde_json::Value> {
     Json(serde_json::json!({"status":"live"}))
 }
 
+fn build_app(state: AppState) -> Router {
+    Router::new()
+        .route("/api/v1/extractions", post(extract))
+        .route("/api/v1/revisions", post(propose_revision))
+        .route("/health/live", get(health))
+        .with_state(state)
+}
+
 #[tokio::main]
 async fn main() {
     tracing_subscriber::fmt().init();
     let store_root = std::env::var_os("ARTIFACT_STORE_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("./data/artifacts"));
-    let app = Router::new()
-        .route("/api/v1/extractions", post(extract))
-        .route("/health/live", get(health))
-        .with_state(AppState { store_root });
+    let app = build_app(AppState { store_root });
     let addr = SocketAddr::from(([0, 0, 0, 0], 8083));
     axum::serve(tokio::net::TcpListener::bind(addr).await.unwrap(), app)
         .await
@@ -354,11 +689,16 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::{
-        AppState, MAX_ARTIFACT_BYTES, extract, extract_diagnostics, extract_json_facts,
-        persist_original, sha256_hex, valid_logical_path, valid_project_id,
+        AppState, MAX_ARTIFACT_BYTES, build_app, extract, extract_diagnostics, extract_json_facts,
+        persist_original, propose_revision, sha256_hex, valid_logical_path, valid_project_id,
     };
-    use axum::{body::Bytes, extract::State, http::HeaderMap};
+    use axum::{
+        body::{Body, Bytes, to_bytes},
+        extract::State,
+        http::{HeaderMap, Request, StatusCode},
+    };
     use std::{fs, path::PathBuf};
+    use tower::ServiceExt;
 
     #[test]
     fn hashes_exact_bytes() {
@@ -389,6 +729,8 @@ mod tests {
     fn validates_project_scopes_and_single_filename_paths() {
         assert!(valid_project_id("demo-project"));
         assert!(!valid_project_id("../other"));
+        assert!(super::valid_sha256(&"a".repeat(64)));
+        assert!(!super::valid_sha256(&"A".repeat(64)));
         assert!(valid_logical_path("architecture.json"));
         assert!(!valid_logical_path("../architecture.json"));
         assert!(!valid_logical_path("folder\\architecture.json"));
@@ -499,6 +841,179 @@ mod tests {
         );
 
         fs::remove_dir_all(store).unwrap();
+    }
+
+    #[tokio::test]
+    async fn revision_proposal_preserves_original_and_persists_unapproved_json() {
+        let store =
+            std::env::temp_dir().join(format!("sentinelx-revision-test-{}", uuid::Uuid::new_v4()));
+        let original = br#"{"components":[{"id":"ECU","type":"ecu"}]}"#;
+        let revised = br#"{"components":[{"id":"ECU","type":"ecu","trust_zone":"internal"}]}"#;
+        let base_hash = sha256_hex(original);
+        persist_original(&store, "demo-project", &base_hash, original)
+            .await
+            .unwrap();
+
+        let mut headers = HeaderMap::new();
+        headers.insert("x-project-id", "demo-project".parse().unwrap());
+        headers.insert("x-logical-path", "architecture.json".parse().unwrap());
+        headers.insert("x-base-content-hash", base_hash.parse().unwrap());
+        headers.insert("x-artifact-kind", "application/json".parse().unwrap());
+
+        let proposal = propose_revision(
+            State(AppState {
+                store_root: store.clone(),
+            }),
+            headers,
+            Bytes::from_static(revised),
+        )
+        .await
+        .unwrap()
+        .0;
+
+        assert_eq!("pending_review", proposal.approval_status);
+        assert_eq!("not_run", proposal.build_status);
+        assert_eq!(base_hash, proposal.base_content_hash);
+        assert_eq!(sha256_hex(revised), proposal.revision_content_hash);
+        assert!(
+            proposal
+                .changed_paths
+                .contains(&"/components/0/trust_zone".to_string())
+        );
+        assert_eq!(
+            original,
+            fs::read(store.join("projects").join("demo-project").join(&base_hash))
+                .unwrap()
+                .as_slice()
+        );
+        assert_eq!(
+            revised,
+            fs::read(store.join(&proposal.storage_key))
+                .unwrap()
+                .as_slice()
+        );
+        assert!(store.join(&proposal.manifest_storage_key).is_file());
+
+        fs::remove_dir_all(store).unwrap();
+    }
+
+    #[tokio::test]
+    async fn revision_proposal_rejects_stale_base_and_malformed_json() {
+        let store =
+            std::env::temp_dir().join(format!("sentinelx-stale-revision-{}", uuid::Uuid::new_v4()));
+        let mut headers = HeaderMap::new();
+        headers.insert("x-project-id", "demo-project".parse().unwrap());
+        headers.insert("x-logical-path", "architecture.json".parse().unwrap());
+        headers.insert("x-base-content-hash", "a".repeat(64).parse().unwrap());
+        headers.insert("x-artifact-kind", "application/json".parse().unwrap());
+
+        let stale = propose_revision(
+            State(AppState {
+                store_root: store.clone(),
+            }),
+            headers.clone(),
+            Bytes::from_static(br#"{"components":[]}"#),
+        )
+        .await;
+        assert!(stale.is_err());
+
+        let original = br#"{"components":[]}"#;
+        let base_hash = sha256_hex(original);
+        persist_original(&store, "demo-project", &base_hash, original)
+            .await
+            .unwrap();
+        headers.insert("x-base-content-hash", base_hash.parse().unwrap());
+        let base_path = store.join("projects").join("demo-project").join(&base_hash);
+        fs::write(&base_path, b"{tampered").unwrap();
+        let tampered = propose_revision(
+            State(AppState {
+                store_root: store.clone(),
+            }),
+            headers.clone(),
+            Bytes::from_static(br#"{"components":[]}"#),
+        )
+        .await;
+        assert!(tampered.is_err());
+        fs::write(&base_path, original).unwrap();
+
+        let malformed = propose_revision(
+            State(AppState {
+                store_root: store.clone(),
+            }),
+            headers,
+            Bytes::from_static(b"{broken"),
+        )
+        .await;
+        assert!(malformed.is_err());
+        assert!(!store.join("proposals").exists());
+
+        fs::remove_dir_all(store).unwrap();
+    }
+
+    #[tokio::test]
+    async fn revision_endpoint_returns_a_draft_http_response() {
+        let store =
+            std::env::temp_dir().join(format!("sentinelx-revision-http-{}", uuid::Uuid::new_v4()));
+        let original = br#"{"components":[]}"#;
+        let revised = br#"{"components":[{"id":"ECU","type":"ecu"}]}"#;
+        let base_hash = sha256_hex(original);
+        persist_original(&store, "demo-project", &base_hash, original)
+            .await
+            .unwrap();
+
+        let request = Request::builder()
+            .method("POST")
+            .uri("/api/v1/revisions")
+            .header("x-project-id", "demo-project")
+            .header("x-logical-path", "architecture.json")
+            .header("x-base-content-hash", base_hash)
+            .header("x-artifact-kind", "application/json")
+            .body(Body::from(Bytes::from_static(revised)))
+            .unwrap();
+        let response = build_app(AppState {
+            store_root: store.clone(),
+        })
+        .oneshot(request)
+        .await
+        .unwrap();
+
+        assert_eq!(StatusCode::OK, response.status());
+        let response_body = to_bytes(response.into_body(), MAX_ARTIFACT_BYTES + 64_000)
+            .await
+            .unwrap();
+        let response_json: serde_json::Value = serde_json::from_slice(&response_body).unwrap();
+        assert_eq!("draft", response_json["status"]);
+        assert_eq!("pending_review", response_json["approval_status"]);
+        assert_eq!("passed", response_json["parse_status"]);
+
+        fs::remove_dir_all(store).unwrap();
+    }
+
+    #[test]
+    fn revision_change_paths_are_escaped_and_bounded() {
+        let before = serde_json::json!({"a/b": {"~name": 0}});
+        let after = serde_json::json!({"a/b": {"~name": 1}});
+        let mut paths = Vec::new();
+        let mut truncated = false;
+        super::collect_changed_paths(&before, &after, "", &mut paths, &mut truncated);
+        assert_eq!(vec!["/a~1b/~0name"], paths);
+        assert!(!truncated);
+
+        let mut many_fields = serde_json::Map::new();
+        for index in 0..=super::MAX_CHANGED_PATHS {
+            many_fields.insert(index.to_string(), serde_json::Value::Bool(true));
+        }
+        let mut paths = Vec::new();
+        let mut truncated = false;
+        super::collect_changed_paths(
+            &serde_json::json!({}),
+            &serde_json::Value::Object(many_fields),
+            "",
+            &mut paths,
+            &mut truncated,
+        );
+        assert_eq!(super::MAX_CHANGED_PATHS, paths.len());
+        assert!(truncated);
     }
 
     #[tokio::test]

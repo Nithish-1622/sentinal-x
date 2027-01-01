@@ -22,8 +22,25 @@ public final class DeterministicAssuranceEngine {
     private static final int MAX_PATHS = 100;
     private static final int MAX_PATH_LENGTH = 32;
     private static final int MAX_EXPANSIONS = 10_000;
+    private final List<String> knowledgeEntryIds;
+
+    public DeterministicAssuranceEngine(KnowledgeCatalog knowledgeCatalog) {
+        knowledgeEntryIds = knowledgeCatalog.entryIdsForRule(RULE_ID);
+        if (knowledgeEntryIds.isEmpty()) {
+            throw new IllegalStateException("No offline knowledge entry is mapped to " + RULE_ID);
+        }
+    }
 
     public Result analyze(String projectId, String snapshotId, String snapshotDigest, List<Fact> facts) {
+        return analyze(projectId, snapshotId, snapshotDigest, facts, Map.of());
+    }
+
+    public Result analyze(
+            String projectId,
+            String snapshotId,
+            String snapshotDigest,
+            List<Fact> facts,
+            Map<String, TruthState> authorizationOverrides) {
         Set<String> components = new HashSet<>();
         Map<String, Set<String>> zoneValues = new TreeMap<>();
         Map<Edge, List<Fact>> edges = new TreeMap<>(Comparator
@@ -100,7 +117,7 @@ public final class DeterministicAssuranceEngine {
         List<Derivation> derivations = new ArrayList<>();
         for (Route route : routes) {
             String target = route.nodes().getLast();
-            TruthState authorization = authorizationState(target, facts);
+            TruthState authorization = authorizationState(target, facts, authorizationOverrides);
             String pathId = "AP-" + shortDigest(snapshotDigest + "|" + String.join("->", route.nodes()));
             List<String> evidence = routeEvidence(route.nodes(), facts);
             String pathStatus = switch (authorization) {
@@ -139,6 +156,7 @@ public final class DeterministicAssuranceEngine {
                         evidence,
                         List.of("Static or dynamic implementation evidence for authorization_enforced"),
                         List.of(RULE_ID),
+                        knowledgeEntryIds,
                         "low"));
                 obligations.add(new Obligation(
                         "OB-" + shortDigest(snapshotDigest + "|" + findingId),
@@ -219,7 +237,11 @@ public final class DeterministicAssuranceEngine {
         }
     }
 
-    private static TruthState authorizationState(String target, List<Fact> facts) {
+    private static TruthState authorizationState(
+            String target, List<Fact> facts, Map<String, TruthState> authorizationOverrides) {
+        if (authorizationOverrides.containsKey(target)) {
+            return authorizationOverrides.get(target);
+        }
         Set<TruthState> evidenceStates = new LinkedHashSet<>();
         for (Fact fact : facts) {
             if (fact == null || blank(fact.predicate()) || blank(fact.subject())) {
@@ -321,6 +343,7 @@ public final class DeterministicAssuranceEngine {
             List<String> evidence,
             List<String> missingEvidence,
             List<String> ruleIds,
+            List<String> knowledgeEntryIds,
             String confidence) { }
     public record Obligation(
             String id,

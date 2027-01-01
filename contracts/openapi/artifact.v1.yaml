@@ -59,3 +59,89 @@ paths:
         "413": { description: Artifact exceeds the byte limit }
         "415": { description: Unsupported artifact kind }
         "500": { description: Original artifact could not be persisted }
+  /api/v1/revisions:
+    post:
+      operationId: proposeJsonArtifactRevision
+      description: Creates a separately stored JSON revision proposal against an exact project-scoped base digest. It only validates JSON syntax; approval and build validation remain pending, and the original is never modified.
+      parameters:
+        - name: X-Project-Id
+          in: header
+          required: true
+          schema: { type: string, maxLength: 64, pattern: "^[A-Za-z0-9-]+$" }
+        - name: X-Logical-Path
+          in: header
+          required: true
+          schema: { type: string, maxLength: 255 }
+        - name: X-Base-Content-Hash
+          in: header
+          required: true
+          schema: { type: string, pattern: "^[a-f0-9]{64}$" }
+        - name: X-Artifact-Kind
+          in: header
+          required: true
+          schema: { type: string, enum: [application/json] }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary, maxLength: 1000000 }
+      responses:
+        "200":
+          description: A draft revision proposal and bounded JSON-pointer change summary.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - proposal_id
+                  - status
+                  - approval_status
+                  - parse_status
+                  - build_status
+                  - logical_path
+                  - base_content_hash
+                  - revision_content_hash
+                  - storage_key
+                  - manifest_storage_key
+                  - byte_size
+                  - changed_paths
+                  - changed_paths_truncated
+                  - proposed_facts
+                properties:
+                  proposal_id: { type: string, pattern: "^[a-f0-9]{64}$" }
+                  status: { type: string, enum: [draft] }
+                  approval_status: { type: string, enum: [pending_review] }
+                  parse_status: { type: string, enum: [passed] }
+                  build_status: { type: string, enum: [not_run] }
+                  logical_path: { type: string }
+                  base_content_hash: { type: string, pattern: "^[a-f0-9]{64}$" }
+                  revision_content_hash: { type: string, pattern: "^[a-f0-9]{64}$" }
+                  storage_key: { type: string }
+                  manifest_storage_key: { type: string }
+                  byte_size: { type: integer, minimum: 0, maximum: 1000000 }
+                  changed_paths:
+                    type: array
+                    maxItems: 256
+                    items: { type: string }
+                  changed_paths_truncated: { type: boolean }
+                  proposed_facts:
+                    type: array
+                    items:
+                      type: object
+                      required: [predicate, subject, locator, evidence_level, assertion_kind]
+                      properties:
+                        predicate: { type: string }
+                        subject: { type: string }
+                        object: { type: [string, "null"] }
+                        locator: { type: string }
+                        evidence_level: { type: string, enum: [E1, E3] }
+                        assertion_kind: { type: string, enum: [declared, static] }
+                        declared_value: { type: [string, "null"] }
+                        truth_state: { type: [string, "null"], enum: [SATISFIED, UNSATISFIED, UNKNOWN, null] }
+        "400": { description: Invalid project, filename, or base digest metadata }
+        "404": { description: Base artifact was not found in the project }
+        "409": { description: Stored base artifact did not match the requested digest }
+        "413": { description: Revised artifact exceeds the byte limit }
+        "415": { description: Unsupported artifact kind }
+        "422": { description: Base or revised JSON is invalid }
+        "500": { description: Revision bytes or manifest could not be persisted }

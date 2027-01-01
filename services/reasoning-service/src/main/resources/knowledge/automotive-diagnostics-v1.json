@@ -1,0 +1,90 @@
+{
+  "pack_id": "sentinelx.automotive-diagnostics",
+  "version": "1.0.0",
+  "title": "Automotive diagnostic access — offline reference subset",
+  "coverage": "one offline mapping linked to the synthetic diagnostic-access rule; not a complete taxonomy",
+  "source_policy": "Reference identifiers, titles, and URLs only; no external descriptions or datasets are redistributed.",
+  "sources": [
+    {
+      "source_id": "STRIDE-EOP",
+      "taxonomy": "STRIDE",
+      "title": "Elevation of privilege",
+      "uri": "https://learn.microsoft.com/en-us/azure/security/develop/threat-modeling-tool-threats",
+      "revision": "Microsoft Learn page; accessed 2027-01-01",
+      "terms_uri": "https://learn.microsoft.com/en-us/legal/termsofuse",
+      "license_note": "Microsoft Learn terms restrict redistribution; taxonomy label and URL only, no Microsoft description text copied."
+    },
+    {
+      "source_id": "EMB3D-TID-406",
+      "taxonomy": "EMB3D",
+      "title": "Unauthorized Messages or Connections",
+      "uri": "https://emb3d.mitre.org/threats/TID-406.html",
+      "revision": "EMB3D STIX 2.1 release; object revision is not pinned in this reference-only pack",
+      "terms_uri": "https://emb3d.mitre.org/subtabs/terms-of-use.html",
+      "license_note": "MITRE terms permit specified internal and commercial use with required attribution and notice; no EMB3D description text is redistributed."
+    },
+    {
+      "source_id": "EMB3D-PID-4111",
+      "taxonomy": "EMB3D",
+      "title": "Device lacks protocol support for message authentication",
+      "uri": "https://emb3d.mitre.org/properties-mapper/",
+      "revision": "Property identifier referenced by MITRE EMB3D TID-406",
+      "terms_uri": "https://emb3d.mitre.org/subtabs/terms-of-use.html",
+      "license_note": "Identifier and title reference only; no EMB3D property content is redistributed."
+    },
+    {
+      "source_id": "CWE-306",
+      "taxonomy": "CWE",
+      "title": "Missing Authentication for Critical Functionality",
+      "uri": "https://cwe.mitre.org/data/definitions/306.html",
+      "revision": "CWE 5.1 page",
+      "terms_uri": "https://cwe.mitre.org/about/termsofuse.html",
+      "license_note": "MITRE permits use under its royalty-free terms with required designation and license reproduction for copies; only identifier and title are referenced."
+    },
+    {
+      "source_id": "CAPEC-115",
+      "taxonomy": "CAPEC",
+      "title": "Authentication Bypass",
+      "uri": "https://capec.mitre.org/data/definitions/115.html",
+      "revision": "CAPEC 3.9 page",
+      "terms_uri": "https://capec.mitre.org/about/termsofuse.html",
+      "license_note": "MITRE permits research, development, and commercial use under its terms with required designation and license reproduction for copies; only identifier and title are referenced."
+    },
+    {
+      "source_id": "EMB3D-MID-018",
+      "taxonomy": "EMB3D",
+      "title": "Require Authentication for Privileged Functions",
+      "uri": "https://emb3d.mitre.org/mitigations/MID-018.html",
+      "revision": "MITRE EMB3D page; accessed 2027-01-01",
+      "terms_uri": "https://emb3d.mitre.org/subtabs/terms-of-use.html",
+      "license_note": "MITRE terms permit specified internal and commercial use with required attribution and notice; no mitigation description text is redistributed."
+    }
+  ],
+  "entries": [
+    {
+      "entry_id": "SX-KNOWLEDGE-DIAG-AUTH-001",
+      "kind": "candidate_mapping",
+      "title": "Unauthenticated access to protected diagnostic operations",
+      "summary": "A reachable diagnostic operation with unknown or absent implementation evidence for authorization warrants a potential-threat candidate and an evidence request.",
+      "applicability": [
+        "A statically evidenced external-to-diagnostic route exists.",
+        "Implementation evidence for authorization enforcement is absent, unknown, or contradictory."
+      ],
+      "rule_ids": [
+        "AUTO-DIAG-001"
+      ],
+      "taxonomy_refs": [
+        "STRIDE-EOP",
+        "EMB3D-TID-406",
+        "EMB3D-PID-4111",
+        "CWE-306",
+        "CAPEC-115"
+      ],
+      "mitigation_refs": [
+        "EMB3D-MID-018"
+      ],
+      "mitigation_pattern": "Enforce authorization at the protocol operation boundary and validate both rejection of an unauthorized synthetic request and success of an authorized synthetic request.",
+      "evidence_limit": "A mapping is a review aid, not proof that a weakness or mitigation exists. Unknown authorization remains UNKNOWN."
+    }
+  ]
+}

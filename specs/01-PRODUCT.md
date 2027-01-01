@@ -6,9 +6,9 @@ Status: normative product baseline for the build. Product name: Sentinel-X (UI w
 
 All four supplied sources are included in the pack:
 
-- [WHAT IS SENTINEL.docx](../reference-sources/WHAT%20IS%20SENTINEL.docx) — primary vision, eight-stage workflow, adaptive tests, risk filtering and upgraded IR plus upgraded input artifacts.
+- [WHAT IS SENTINEL.md](../reference-sources/WHAT%20IS%20SENTINEL.md) — converted primary vision, eight-stage workflow, adaptive tests, risk filtering and upgraded IR plus upgraded input artifacts.
 - [SentinelX_Final_Project_Proposal.md](../reference-sources/SentinelX_Final_Project_Proposal.md) — detailed research and technical proposal, evidence levels, model, simulation scope, baseline comparisons and evaluation.
-- [SentinelX Explained From Zero.docx](../reference-sources/SentinelX%20Explained%20From%20Zero.docx) — worked demo, trust distinctions, two-sided testing and change-impact explanation; notes missing complementary rule.
+- [SentinelX Explained From Zero.md](../reference-sources/SentinelX%20Explained%20From%20Zero.md) — converted worked demo, trust distinctions, two-sided testing and change-impact explanation; notes missing complementary rule.
 - [SentinelX_Complete_Chat.md](../reference-sources/SentinelX_Complete_Chat.md) — ideation history, adaptive domain knowledge, multi-scope analysis, dynamic scenario generation, scoring, explanations, project components and user needs.
 
 The primary document labels its workflow “4 steps” but describes eight; implement all eight. “Passes only theoretically” is interpreted as simulation-limited assurance, not permission to fake testing. Historical single-Python backend, Streamlit, SQLite and sample stack are superseded by the later agreed production-grade polyglot stack, not by a change to the product ideology. The broad inputs (diagrams, documents and spreadsheets) are aspirations; support defined structured imports now, with explicit capability statuses for other formats rather than unreliable automatic extraction. Do not claim unsupported file formats or coverage. This specification incorporates agreed software application design decisions (Studio interface, independent services, report/export, controlled revised artifacts); these are proposed implementation commitments, not historical research results.

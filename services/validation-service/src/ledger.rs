@@ -176,6 +176,23 @@ impl RunLedger {
             .collect()
     }
 
+    pub async fn ready(&self) -> bool {
+        let state = self.state.lock().await;
+        if state.write_failed || state.runs.len() >= MAX_RUNS {
+            return false;
+        }
+        let Ok(file) = tokio::fs::OpenOptions::new()
+            .append(true)
+            .open(&state.path)
+            .await
+        else {
+            return false;
+        };
+        file.metadata()
+            .await
+            .is_ok_and(|metadata| metadata.len() < MAX_LEDGER_BYTES)
+    }
+
     pub async fn get(&self, project_id: &str, run_id: &str) -> Option<RunResult> {
         let state = self.state.lock().await;
         state

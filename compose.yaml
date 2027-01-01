@@ -75,7 +75,10 @@ services:
     build: ./services/ai-service
     ports: ["127.0.0.1:8085:8085"]
     environment:
-      SENTINELX_FIXTURE_MODE: "fixture"
+      SENTINELX_AI_PROVIDER: ${SENTINELX_AI_PROVIDER:-fixture}
+      SENTINELX_EXTERNAL_EGRESS_ENABLED: ${SENTINELX_EXTERNAL_EGRESS_ENABLED:-false}
+      SENTINELX_OPENAI_API_KEY: ${SENTINELX_OPENAI_API_KEY:-}
+      SENTINELX_OPENAI_MODEL: ${SENTINELX_OPENAI_MODEL:-}
 
   frontend:
     build: ./frontend

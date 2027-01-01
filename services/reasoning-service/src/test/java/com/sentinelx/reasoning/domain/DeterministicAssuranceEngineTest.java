@@ -3,13 +3,16 @@ package com.sentinelx.reasoning.domain;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 
 class DeterministicAssuranceEngineTest {
-    private final DeterministicAssuranceEngine engine = new DeterministicAssuranceEngine();
+    private final DeterministicAssuranceEngine engine = createEngine();
 
     @Test
     void preservesUnknownForDeclaredControlAndProducesConditionalEvidenceTrace() {
@@ -22,6 +25,8 @@ class DeterministicAssuranceEngineTest {
         assertEquals(1, result.findings().size());
         assertEquals("potential_threat", result.findings().getFirst().classification());
         assertEquals("UNKNOWN", result.findings().getFirst().riskState());
+        assertEquals(List.of("SX-KNOWLEDGE-DIAG-AUTH-001"),
+                result.findings().getFirst().knowledgeEntryIds());
         assertEquals(1, result.obligations().size());
         assertEquals("pending_review", result.obligations().getFirst().status());
         assertEquals("unauthorized request rejected", result.obligations().getFirst().adversarialOracle());
@@ -47,6 +52,23 @@ class DeterministicAssuranceEngineTest {
         assertEquals("supported", result.paths().getFirst().status());
         assertEquals(1, result.findings().size());
         assertEquals("potential_threat", result.findings().getFirst().classification());
+    }
+
+    @Test
+    void counterfactualAssumptionChangesPredictionWithoutChangingStaticAssessment() {
+        var facts = routeFacts("declared");
+        var before = engine.analyze("project-1", "snapshot-1", digest(), facts);
+        var predicted = engine.analyze(
+                "project-1", "snapshot-1", digest(), facts,
+                Map.of("DiagnosticECU", TruthState.SATISFIED));
+        var unchanged = engine.analyze("project-1", "snapshot-1", digest(), facts);
+
+        assertEquals("conditional", before.paths().getFirst().status());
+        assertEquals("blocked", predicted.paths().getFirst().status());
+        assertEquals("SATISFIED", predicted.paths().getFirst().prerequisites().getLast().state());
+        assertTrue(predicted.findings().isEmpty());
+        assertEquals("conditional", unchanged.paths().getFirst().status());
+        assertEquals("UNKNOWN", unchanged.paths().getFirst().prerequisites().getLast().state());
     }
 
     @Test
@@ -133,5 +155,12 @@ class DeterministicAssuranceEngineTest {
 
     private static String digest() {
         return "sha256:" + "a".repeat(64);
+    }
+
+    private static DeterministicAssuranceEngine createEngine() {
+        var catalog = mock(KnowledgeCatalog.class);
+        when(catalog.entryIdsForRule("AUTO-DIAG-001"))
+                .thenReturn(List.of("SX-KNOWLEDGE-DIAG-AUTH-001"));
+        return new DeterministicAssuranceEngine(catalog);
     }
 }
