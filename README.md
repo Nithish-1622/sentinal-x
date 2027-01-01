@@ -74,8 +74,9 @@ controls and alternatives are not yet modeled.
 The artifact API separately accepts a JSON revision draft pinned to a stored
 base SHA-256. It preserves the original, stores proposed bytes and a manifest
 under a separate key, and returns bounded JSON-pointer changes plus re-extracted
-facts. This API validates JSON syntax only; it does not approve or publish the
-revision, run a build or simulator, or yet provide a revision UI.
+facts. The workspace provides a draft-submission control, but this only
+validates JSON syntax; approval, publication, build validation, and simulator
+testing are not implemented.
 The validation service runs an in-process dual-oracle state machine against
 three named synthetic fixtures and returns a deterministic trace. It emits no
 CAN/UDS traffic; results are stored in the validation service's append-only

@@ -70,6 +70,23 @@ type ExtractionResult = {
   facts: ExtractedFact[];
 };
 
+type RevisionProposal = {
+  proposal_id: string;
+  status: "draft";
+  approval_status: "pending_review";
+  parse_status: "passed";
+  build_status: "not_run";
+  logical_path: string;
+  base_content_hash: string;
+  revision_content_hash: string;
+  storage_key: string;
+  manifest_storage_key: string;
+  byte_size: number;
+  changed_paths: string[];
+  changed_paths_truncated: boolean;
+  proposed_facts: ExtractedFact[];
+};
+
 type SnapshotResult = {
   id: string;
   schema_version: string;
@@ -197,6 +214,32 @@ function isExtractedFact(value: unknown): value is ExtractedFact {
     && typeof value.assertion_kind === "string"
     && (value.declared_value === undefined || typeof value.declared_value === "string")
     && (value.truth_state === undefined || typeof value.truth_state === "string");
+}
+
+function isRevisionProposal(value: unknown): value is RevisionProposal {
+  return isRecord(value)
+    && typeof value.proposal_id === "string"
+    && value.status === "draft"
+    && value.approval_status === "pending_review"
+    && value.parse_status === "passed"
+    && value.build_status === "not_run"
+    && typeof value.logical_path === "string"
+    && typeof value.base_content_hash === "string"
+    && /^[a-f0-9]{64}$/.test(value.base_content_hash)
+    && typeof value.revision_content_hash === "string"
+    && /^[a-f0-9]{64}$/.test(value.revision_content_hash)
+    && typeof value.storage_key === "string"
+    && typeof value.manifest_storage_key === "string"
+    && typeof value.byte_size === "number"
+    && Number.isInteger(value.byte_size)
+    && value.byte_size >= 0
+    && value.byte_size <= 1_000_000
+    && Array.isArray(value.changed_paths)
+    && value.changed_paths.length <= 256
+    && value.changed_paths.every((path) => typeof path === "string")
+    && typeof value.changed_paths_truncated === "boolean"
+    && Array.isArray(value.proposed_facts)
+    && value.proposed_facts.every(isExtractedFact);
 }
 
 function buildArchitectureNodes(facts: ExtractedFact[]): ArchitectureNode[] {
@@ -590,6 +633,9 @@ export default function App() {
   const [importedSnapshot, setImportedSnapshot] = useState<ImportedSnapshot | null>(null);
   const [extraction, setExtraction] = useState<ExtractionResult | null>(null);
   const [snapshot, setSnapshot] = useState<SnapshotResult | null>(null);
+  const [revisionProposal, setRevisionProposal] = useState<RevisionProposal | null>(null);
+  const [revisionBusy, setRevisionBusy] = useState(false);
+  const [revisionError, setRevisionError] = useState("");
   const [assessment, setAssessment] = useState<AssessmentResult | null>(null);
   const [selectedArchitectureFact, setSelectedArchitectureFact] = useState<ExtractedFact | null>(null);
   const [architectureSearch, setArchitectureSearch] = useState("");
@@ -604,7 +650,7 @@ export default function App() {
   const [whatIfBusy, setWhatIfBusy] = useState(false);
   const [whatIfError, setWhatIfError] = useState("");
   const projectChangeDisabled = projectBusy || importBusy || irImportBusy
-    || busy || historyBusy || exportBusy || reportBusy || aiProposalBusy || whatIfBusy;
+    || revisionBusy || busy || historyBusy || exportBusy || reportBusy || aiProposalBusy || whatIfBusy;
 
   useEffect(() => {
     let active = true;
@@ -634,6 +680,8 @@ export default function App() {
     setProjectName(project.name);
     setExtraction(null);
     setSnapshot(null);
+    setRevisionProposal(null);
+    setRevisionError("");
     setAssessment(null);
     setSelectedArchitectureFact(null);
     setArchitectureSearch("");
@@ -734,6 +782,8 @@ export default function App() {
     setExportError("");
     setExtraction(null);
     setSnapshot(null);
+    setRevisionProposal(null);
+    setRevisionError("");
     setAssessment(null);
     setSelectedArchitectureFact(null);
     setArchitectureSearch("");
@@ -796,6 +846,48 @@ export default function App() {
       setImportError(e instanceof Error ? e.message : "Unable to complete import and assessment.");
     } finally {
       setImportBusy(false);
+    }
+  }
+
+  async function proposeJsonRevision(file: File) {
+    setRevisionBusy(true);
+    setRevisionError("");
+    setRevisionProposal(null);
+    try {
+      if (!extraction || !snapshot) {
+        throw new Error("Import and publish a base artifact before proposing a revision.");
+      }
+      if (file.size === 0 || file.size > 1_000_000) {
+        throw new Error("Choose a non-empty revised JSON artifact no larger than 1,000,000 bytes.");
+      }
+      if (!file.name.toLowerCase().endsWith(".json")
+          || (file.type && file.type !== "application/json")) {
+        throw new Error("Only application/json files with a .json filename are supported.");
+      }
+
+      const response = await fetch("/api/artifact/revisions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/octet-stream",
+          "X-Project-Id": projectId,
+          "X-Logical-Path": extraction.logical_path,
+          "X-Base-Content-Hash": extraction.content_hash,
+          "X-Artifact-Kind": "application/json",
+        },
+        body: file,
+      });
+      if (!response.ok) throw new Error(`Revision proposal request failed: ${response.status}`);
+      const payload: unknown = await response.json();
+      if (!isRevisionProposal(payload)
+          || payload.base_content_hash !== extraction.content_hash
+          || payload.logical_path !== extraction.logical_path) {
+        throw new Error("Revision proposal response is invalid or bound to a different base.");
+      }
+      setRevisionProposal(payload);
+    } catch (e) {
+      setRevisionError(e instanceof Error ? e.message : "Unable to propose a JSON revision.");
+    } finally {
+      setRevisionBusy(false);
     }
   }
 
@@ -1241,7 +1333,7 @@ export default function App() {
             id="artifact-upload"
             type="file"
             accept=".json,application/json"
-            disabled={importBusy}
+            disabled={importBusy || revisionBusy}
             onChange={(event) => {
               const file = event.currentTarget.files?.[0];
               event.currentTarget.value = "";
@@ -1285,6 +1377,44 @@ export default function App() {
             <p>Artifact SHA-256: <code>{extraction.content_hash}</code> ({extraction.byte_size} bytes)</p>
             <p>Extracted {extraction.facts.length} supported facts from <code>{extraction.logical_path}</code>.</p>
             {snapshot && <>
+              <section aria-label="Propose revised JSON artifact">
+                <h4>Propose revised JSON artifact</h4>
+                <p>
+                  Submit a revised file against this exact base digest. This creates a separate draft;
+                  it does not change the active snapshot, approve or publish the revision, or run a build.
+                </p>
+                <label htmlFor="revision-upload">Revised JSON artifact</label>
+                <input
+                  id="revision-upload"
+                  type="file"
+                  accept=".json,application/json"
+                  disabled={revisionBusy || importBusy}
+                  onChange={(event) => {
+                    const file = event.currentTarget.files?.[0];
+                    event.currentTarget.value = "";
+                    if (file) void proposeJsonRevision(file);
+                  }}
+                />
+                {revisionBusy && <p role="status">Creating revision draft…</p>}
+                {revisionError && <p className="error" role="alert">{revisionError}</p>}
+                {revisionProposal && <section aria-label="Revision proposal">
+                  <p role="status">
+                    Draft <code>{revisionProposal.proposal_id}</code> is pending review;
+                    JSON parse passed; build not run.
+                  </p>
+                  <p>Base <code>{revisionProposal.base_content_hash}</code> → proposed
+                    <code> {revisionProposal.revision_content_hash}</code>.</p>
+                  <p>Proposed facts: {revisionProposal.proposed_facts.length};
+                    they are not part of the active snapshot.</p>
+                  <h5>Changed JSON paths</h5>
+                  {!revisionProposal.changed_paths.length && <p>No semantic JSON path changes reported.</p>}
+                  <ul>{revisionProposal.changed_paths.map((path) =>
+                    <li key={path || "(root)"}><code>{path || "(root)"}</code></li>)}</ul>
+                  {revisionProposal.changed_paths_truncated
+                    && <p>Change-path list capped; additional changes are omitted.</p>}
+                  <p>This draft is not approved or published. Re-review, build validation, and simulator testing are required.</p>
+                </section>}
+              </section>
               <p role="status">Snapshot published: <code>{snapshot.canonical_digest}</code></p>
               <button onClick={exportCanonicalSnapshot} disabled={exportBusy}>
                 {exportBusy ? "Preparing canonical IR..." : "Export canonical IR"}

@@ -158,7 +158,7 @@ describe("Sentinel-X Studio", () => {
     expect(screen.getByRole("checkbox")).not.toBeChecked();
   });
 
-  it("uploads, publishes, and exports a digest-verified canonical snapshot", async () => {
+  it("uploads, publishes, drafts revisions, and exports a digest-verified canonical snapshot", async () => {
     const extractedFacts = [{
       assertion_kind: "static",
       evidence_level: "E3",
@@ -481,6 +481,47 @@ describe("Sentinel-X Studio", () => {
       type: "text/markdown",
       size: expect.any(Number),
     }));
+
+    fetchMock.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({
+        proposal_id: "revision-1",
+        status: "draft",
+        approval_status: "pending_review",
+        parse_status: "passed",
+        build_status: "not_run",
+        logical_path: "architecture.json",
+        base_content_hash: "a".repeat(64),
+        revision_content_hash: "b".repeat(64),
+        storage_key: "proposals/demo-project/base/revision/content",
+        manifest_storage_key: "proposals/demo-project/base/revision/manifest.json",
+        byte_size: 42,
+        changed_paths: ["/components/0/trust_zone"],
+        changed_paths_truncated: false,
+        proposed_facts: extractedFacts,
+      }),
+    });
+    fireEvent.change(screen.getByLabelText("Revised JSON artifact"), {
+      target: {
+        files: [new File(['{"components":[]}'], "architecture-revised.json", {
+          type: "application/json",
+        })],
+      },
+    });
+    const revisionRegion = await screen.findByRole("region", { name: "Revision proposal" });
+    expect(revisionRegion).toHaveTextContent("pending review");
+    expect(revisionRegion).toHaveTextContent("JSON parse passed; build not run");
+    expect(revisionRegion).toHaveTextContent("/components/0/trust_zone");
+    expect(revisionRegion).toHaveTextContent("not part of the active snapshot");
+    const revisionRequest = fetchMock.mock.calls[fetchMock.mock.calls.length - 1];
+    expect(revisionRequest[0]).toBe("/api/artifact/revisions");
+    expect(revisionRequest[1].headers).toMatchObject({
+      "X-Project-Id": "demo-project",
+      "X-Logical-Path": "architecture.json",
+      "X-Base-Content-Hash": "a".repeat(64),
+      "X-Artifact-Kind": "application/json",
+    });
+    expect(revisionRequest[1].body).toBeInstanceOf(File);
   });
 
   it("runs only the synthetic state-machine fixture and discloses unverified approval", async () => {
