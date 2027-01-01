@@ -59,6 +59,8 @@ diagnostics and limitations; simulator run observations remain in separate
 project run history and are not represented as included in that report.
 Findings, paths and obligations can also be exported as a snapshot-bound CSV;
 spreadsheet formula-leading values are neutralized in the export.
+The printable HTML assessment report is self-contained and escapes imported
+text; open it in a browser to print or save as PDF.
 Candidate paths also produce pending-review dual-oracle obligations; no
 reviewer identity or approval is inferred by the demo.
 The mitigation preview can temporarily assume authorization is satisfied for

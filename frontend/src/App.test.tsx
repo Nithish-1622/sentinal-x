@@ -256,7 +256,7 @@ describe("Sentinel-X Studio", () => {
               { predicate: "authorization_enforced", state: "UNKNOWN" },
             ],
           }],
-          diagnostics: [],
+          diagnostics: ["<script>unsafe()</script>"],
           coverage_flags: [],
           search_complete: true,
         }),
@@ -415,6 +415,13 @@ describe("Sentinel-X Studio", () => {
     expect(csv).toContain('"path-1"');
     expect(csv).toContain('"obligation-1"');
 
+    fireEvent.click(screen.getByRole("button", { name: "Export printable HTML" }));
+    await waitFor(() => expect(downloadName).toBe("sentinelx-assurance-assessment-1.html"));
+    const html = await readBlobText(createdBlobs[2]);
+    expect(html).toContain("&lt;script&gt;unsafe()&lt;/script&gt;");
+    expect(html).not.toContain("<script>unsafe()</script>");
+    expect(html).toContain("browser's Print command");
+
     fetchMock.mockResolvedValueOnce({
       ok: true,
       json: async () => ({
@@ -430,7 +437,7 @@ describe("Sentinel-X Studio", () => {
     fireEvent.click(screen.getByRole("button", { name: "Export canonical IR" }));
     expect(await screen.findByRole("alert"))
       .toHaveTextContent("The stored snapshot payload does not match its canonical digest.");
-    expect(createObjectUrl).toHaveBeenCalledTimes(2);
+    expect(createObjectUrl).toHaveBeenCalledTimes(3);
 
     const snapshotEnvelope = {
       schema_version: "1.0",
@@ -464,7 +471,7 @@ describe("Sentinel-X Studio", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Export assurance report" }));
     await waitFor(() => expect(downloadName).toBe("sentinelx-assurance-assessment-1.md"));
-    expect(createObjectUrl).toHaveBeenNthCalledWith(3, expect.objectContaining({
+    expect(createObjectUrl).toHaveBeenNthCalledWith(4, expect.objectContaining({
       type: "text/markdown",
       size: expect.any(Number),
     }));

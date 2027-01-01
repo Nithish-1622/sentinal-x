@@ -344,6 +344,15 @@ function csvCell(value: string): string {
   return `"${safeValue.replace(/"/g, '""')}"`;
 }
 
+function htmlText(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function createAssessmentCsv(projectId: string, snapshotId: string, assessment: AssessmentResult): string {
   const headers = [
     "project_id",
@@ -422,6 +431,92 @@ function createAssessmentCsv(projectId: string, snapshotId: string, assessment: 
   return [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
 
+function createPrintableAssessmentHtml(
+  projectId: string,
+  projectName: string,
+  snapshot: SnapshotResult,
+  assessment: AssessmentResult,
+  generatedAt: string,
+): string {
+  const findings = assessment.findings.length
+    ? `<ul>${assessment.findings.map((finding) => `<li>
+        <h3>${htmlText(finding.title)}</h3>
+        <p>${htmlText(finding.classification)} — ${htmlText(finding.disposition)};
+          risk ${htmlText(finding.risk_state)}; target ${htmlText(finding.target)}</p>
+        <p>Evidence: ${htmlText(finding.evidence.join(", ") || "none")}</p>
+        <p>Missing evidence: ${htmlText(finding.missing_evidence.join(", ") || "none")}</p>
+      </li>`).join("")}</ul>`
+    : "<p>No candidate findings were derived from the available facts.</p>";
+  const paths = assessment.paths.length
+    ? `<ul>${assessment.paths.map((path) => `<li>
+        <h3>${htmlText(path.goal)}</h3>
+        <p>Status: ${htmlText(path.status)}</p>
+        <p>Nodes: ${htmlText(path.nodes.join(" → "))}</p>
+        <p>Evidence: ${htmlText(path.evidence.join(", ") || "none")}</p>
+        <p>Prerequisites: ${htmlText(path.prerequisites.map((item) =>
+          `${item.predicate}=${item.state}`).join(", ") || "none")}</p>
+      </li>`).join("")}</ul>`
+    : "<p>No external-to-diagnostic paths were derived.</p>";
+  const obligations = assessment.obligations.length
+    ? `<ul>${assessment.obligations.map((obligation) => `<li>
+        <h3>${htmlText(obligation.intended_property)}</h3>
+        <p>Status: ${htmlText(obligation.status)}</p>
+        <p>Adversarial oracle: ${htmlText(obligation.adversarial_oracle)}</p>
+        <p>Benign oracle: ${htmlText(obligation.benign_oracle)}</p>
+        <p>Source evidence: ${htmlText(obligation.evidence.join(", ") || "none")}</p>
+      </li>`).join("")}</ul>`
+    : "<p>No validation obligations were derived.</p>";
+  const diagnostics = assessment.diagnostics.length
+    ? `<ul>${assessment.diagnostics.map((item) => `<li>${htmlText(item)}</li>`).join("")}</ul>`
+    : "<p>No diagnostics reported.</p>";
+  const coverage = assessment.coverage_flags.length
+    ? assessment.coverage_flags.map(htmlText).join(", ")
+    : "none reported";
+
+  return `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+  <title>Sentinel-X assurance report</title>
+  <style>
+    body{font:16px/1.5 system-ui,sans-serif;color:#172033;max-width:900px;margin:2rem auto;padding:0 1rem}
+    h1,h2,h3{line-height:1.2}li{margin:1rem 0}.notice{border:2px solid #92400e;padding:1rem}
+    code{overflow-wrap:anywhere}.meta{color:#475569}
+    @media print{body{max-width:none;margin:0;padding:0}.notice{break-inside:avoid}h2{break-after:avoid}}
+  </style>
+</head>
+<body>
+  <h1>Sentinel-X assurance report</h1>
+  <p class="notice"><strong>Simulation-only scope.</strong> This report does not represent a production-vehicle,
+    real ECU, or CAN hardware validation.</p>
+  <dl class="meta">
+    <dt>Report version</dt><dd>1.0</dd>
+    <dt>Project</dt><dd>${htmlText(projectName)} (${htmlText(projectId)})</dd>
+    <dt>Snapshot</dt><dd>${htmlText(snapshot.id)}</dd>
+    <dt>Snapshot digest</dt><dd><code>${htmlText(snapshot.canonical_digest)}</code></dd>
+    <dt>Assessment</dt><dd>${htmlText(assessment.id)}</dd>
+    <dt>Generated at</dt><dd>${htmlText(generatedAt)}</dd>
+  </dl>
+  <p>Use your browser's Print command to print or save this report as PDF.</p>
+  <h2>Findings</h2>${findings}
+  <h2>Attack paths</h2>${paths}
+  <h2>Validation obligations</h2>${obligations}
+  <h2>Analysis scope</h2>
+  <ul>
+    <li>Coverage flags: ${coverage}</li>
+    <li>Path search complete: ${assessment.search_complete ? "yes" : "no"}</li>
+    <li>Results are limited to the uploaded artifact and supported deterministic rules.</li>
+    <li>Findings and paths do not establish exploitability or production-vehicle safety.</li>
+    <li>Dynamic simulator observations are not included; review project run history separately.</li>
+  </ul>
+  <h2>Diagnostics</h2>${diagnostics}
+</body>
+</html>
+`;
+}
+
 type AiCapabilities = {
   provider_mode: "fixture" | "openai";
   live_provider: boolean;
@@ -483,6 +578,7 @@ export default function App() {
   const [exportError, setExportError] = useState("");
   const [reportBusy, setReportBusy] = useState(false);
   const [reportError, setReportError] = useState("");
+  const [htmlReportError, setHtmlReportError] = useState("");
   const [csvError, setCsvError] = useState("");
   const [variant, setVariant] = useState("missing_authorization");
   const [busy, setBusy] = useState(false);
@@ -548,6 +644,7 @@ export default function App() {
     setWhatIfResult(null);
     setWhatIfError("");
     setCsvError("");
+    setHtmlReportError("");
     setResult(null);
     setRunHistory([]);
     setImportError("");
@@ -647,6 +744,7 @@ export default function App() {
     setWhatIfResult(null);
     setWhatIfError("");
     setCsvError("");
+    setHtmlReportError("");
     try {
       if (file.size === 0 || file.size > 1_000_000) {
         throw new Error("Choose a non-empty JSON artifact no larger than 1,000,000 bytes.");
@@ -878,6 +976,31 @@ export default function App() {
       setReportError(e instanceof Error ? e.message : "Unable to export the assurance report.");
     } finally {
       setReportBusy(false);
+    }
+  }
+
+  function exportPrintableHtmlReport() {
+    if (!snapshot || !assessment) return;
+    setHtmlReportError("");
+    try {
+      if (assessment.snapshot_id !== snapshot.id
+          || assessment.snapshot_digest !== snapshot.canonical_digest
+          || snapshot.schema_version !== "1.0") {
+        throw new Error("Snapshot metadata is unsupported or the assessment does not match this snapshot.");
+      }
+      const report = createPrintableAssessmentHtml(
+        projectId,
+        projectName,
+        snapshot,
+        assessment,
+        new Date().toISOString(),
+      );
+      downloadBlob(
+        new Blob([report], { type: "text/html;charset=utf-8" }),
+        `sentinelx-assurance-${assessment.id}.html`,
+      );
+    } catch (e) {
+      setHtmlReportError(e instanceof Error ? e.message : "Unable to export the printable HTML report.");
     }
   }
 
@@ -1160,6 +1283,9 @@ export default function App() {
                 {reportBusy ? "Preparing assurance report..." : "Export assurance report"}
               </button>}
               {reportError && <p className="error" role="alert">{reportError}</p>}
+              {assessment && <button onClick={exportPrintableHtmlReport}>Export printable HTML</button>}
+              {htmlReportError && <p className="error" role="alert">{htmlReportError}</p>}
+              {assessment && <p>Open the HTML report and use your browser's Print command to save as PDF.</p>}
               {assessment && <button onClick={exportAssessmentCsv}>Export assessment CSV</button>}
               {csvError && <p className="error" role="alert">{csvError}</p>}
             </>}
