@@ -108,6 +108,28 @@ describe("Sentinel-X Studio", () => {
   });
 
   it("uploads, publishes, and exports a digest-verified canonical snapshot", async () => {
+    const extractedFacts = [{
+      assertion_kind: "static",
+      evidence_level: "E3",
+      locator: "$.components[0]",
+      object: "ecu",
+      predicate: "component_present",
+      subject: "TCU",
+    }, {
+      assertion_kind: "static",
+      evidence_level: "E3",
+      locator: "$.components[1]",
+      object: "ecu",
+      predicate: "component_present",
+      subject: "DiagnosticECU",
+    }, {
+      assertion_kind: "static",
+      evidence_level: "E3",
+      locator: "$.connections[0]",
+      object: "DiagnosticECU",
+      predicate: "communicates_with",
+      subject: "TCU",
+    }];
     const extraction = {
       status: "completed",
       logical_path: "architecture.json",
@@ -115,25 +137,11 @@ describe("Sentinel-X Studio", () => {
       storage_key: `projects/demo-project/${"a".repeat(64)}`,
       byte_size: 20,
       diagnostics: [],
-      facts: [{
-        predicate: "component_present",
-        subject: "TCU",
-        object: "ecu",
-        locator: "$.components[0]",
-        evidence_level: "E3",
-        assertion_kind: "static",
-      }],
+      facts: extractedFacts,
     };
     const snapshotPayload = JSON.stringify({
       coverage_flags: [],
-      facts: [{
-        assertion_kind: "static",
-        evidence_level: "E3",
-        locator: "$.components[0]",
-        object: "ecu",
-        predicate: "component_present",
-        subject: "TCU",
-      }],
+      facts: extractedFacts,
       source_artifact_hash: `sha256:${"a".repeat(64)}`,
     });
     const snapshotDigest = `sha256:${await sha256(snapshotPayload)}`;
@@ -221,6 +229,11 @@ describe("Sentinel-X Studio", () => {
     expect(fetchMock.mock.calls[3][0]).toBe("/api/reasoning/projects/demo-project/assessments");
     expect(JSON.parse(fetchMock.mock.calls[3][1].body as string)).toEqual({ snapshot_id: "snapshot-1" });
     expect(screen.getByText(/component_present: TCU/i)).toBeInTheDocument();
+    fireEvent.keyDown(screen.getByRole("button", {
+      name: "Connection TCU to DiagnosticECU; source $.connections[0]",
+    }), { key: "Enter" });
+    expect(screen.getByRole("article", { name: "Selected architecture evidence" }))
+      .toHaveTextContent("$.connections[0]");
 
     fireEvent.click(screen.getByRole("button", { name: "Export canonical IR" }));
     await waitFor(() => expect(downloadName).toBe("sentinelx-snapshot-snapshot-1.json"));

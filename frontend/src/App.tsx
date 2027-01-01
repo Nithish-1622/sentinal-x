@@ -53,6 +53,13 @@ type ExtractedFact = {
   truth_state?: string;
 };
 
+type ArchitectureNode = {
+  fact: ExtractedFact;
+  zone?: string;
+  x: number;
+  y: number;
+};
+
 type ExtractionResult = {
   status: string;
   logical_path: string;
@@ -128,6 +135,24 @@ function isExtractedFact(value: unknown): value is ExtractedFact {
     && typeof value.assertion_kind === "string"
     && (value.declared_value === undefined || typeof value.declared_value === "string")
     && (value.truth_state === undefined || typeof value.truth_state === "string");
+}
+
+function buildArchitectureNodes(facts: ExtractedFact[]): ArchitectureNode[] {
+  const components = new Map<string, ExtractedFact>();
+  const zones = new Map<string, string>();
+  for (const fact of facts) {
+    if (fact.predicate === "component_present" && fact.subject.trim()) {
+      components.set(fact.subject, fact);
+    } else if (fact.predicate === "trust_zone" && fact.object) {
+      zones.set(fact.subject, fact.object);
+    }
+  }
+  return Array.from(components.values(), (fact, index) => ({
+    fact,
+    zone: zones.get(fact.subject),
+    x: 100 + (index % 3) * 220,
+    y: 60 + Math.floor(index / 3) * 130,
+  }));
 }
 
 function isSnapshotPayload(value: unknown): value is SnapshotPayload {
@@ -251,6 +276,7 @@ export default function App() {
   const [extraction, setExtraction] = useState<ExtractionResult | null>(null);
   const [snapshot, setSnapshot] = useState<SnapshotResult | null>(null);
   const [assessment, setAssessment] = useState<AssessmentResult | null>(null);
+  const [selectedArchitectureFact, setSelectedArchitectureFact] = useState<ExtractedFact | null>(null);
   const projectChangeDisabled = projectBusy || importBusy || irImportBusy || busy || historyBusy || exportBusy;
 
   function openProject(project: Project) {
@@ -259,6 +285,7 @@ export default function App() {
     setExtraction(null);
     setSnapshot(null);
     setAssessment(null);
+    setSelectedArchitectureFact(null);
     setResult(null);
     setRunHistory([]);
     setImportError("");
@@ -348,6 +375,7 @@ export default function App() {
     setExtraction(null);
     setSnapshot(null);
     setAssessment(null);
+    setSelectedArchitectureFact(null);
     try {
       if (file.size === 0 || file.size > 1_000_000) {
         throw new Error("Choose a non-empty JSON artifact no larger than 1,000,000 bytes.");
@@ -520,6 +548,16 @@ export default function App() {
     }
   }
 
+  const allArchitectureNodes = buildArchitectureNodes(extraction?.facts ?? []);
+  const architectureNodes = allArchitectureNodes.slice(0, 100);
+  const allArchitectureConnections = extraction?.facts
+    .filter((fact) => fact.predicate === "communicates_with") ?? [];
+  const architectureConnections = allArchitectureConnections.slice(0, 250);
+  const nodeById = new Map(architectureNodes.map((node) => [node.fact.subject, node]));
+  const graphHeight = Math.max(150, Math.ceil(architectureNodes.length / 3) * 130 + 20);
+  const drawnConnectionCount = architectureConnections.filter((fact) =>
+    fact.object && nodeById.has(fact.subject) && nodeById.has(fact.object)).length;
+
   return (
     <main className="shell">
       <aside>
@@ -682,6 +720,99 @@ export default function App() {
                 </li>
               ))}
             </ul>
+            <section className="architecture-panel" aria-label="Architecture visualizer">
+              <h4>Architecture visualizer</h4>
+              <p>Components, trust zones, and connections shown here come only from extracted facts.</p>
+              {architectureNodes.length === 0
+                ? <p>No component facts are available to draw.</p>
+                : <div className="architecture-canvas">
+                  <svg
+                    viewBox={`0 0 680 ${graphHeight}`}
+                    role="group"
+                    aria-label="Extracted component and connection graph"
+                  >
+                    {architectureConnections.map((fact) => {
+                      const source = nodeById.get(fact.subject);
+                      const target = fact.object ? nodeById.get(fact.object) : undefined;
+                      if (!source || !target) return null;
+                      return <g
+                        key={fact.locator}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={`Connection ${fact.subject} to ${fact.object}; source ${fact.locator}`}
+                        aria-pressed={selectedArchitectureFact?.locator === fact.locator}
+                        onClick={() => setSelectedArchitectureFact(fact)}
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter" || event.key === " ") {
+                            event.preventDefault();
+                            setSelectedArchitectureFact(fact);
+                          }
+                        }}
+                      >
+                        <line
+                          x1={source.x}
+                          y1={source.y}
+                          x2={target.x}
+                          y2={target.y}
+                          stroke={selectedArchitectureFact?.locator === fact.locator ? "#2563eb" : "#64748b"}
+                          strokeWidth="2"
+                        />
+                        <text
+                          x={(source.x + target.x) / 2}
+                          y={(source.y + target.y) / 2 - 7}
+                          textAnchor="middle"
+                        >
+                          {fact.subject} → {fact.object}
+                        </text>
+                      </g>;
+                    })}
+                    {architectureNodes.map((node) => <g
+                      key={node.fact.subject}
+                      role="button"
+                      tabIndex={0}
+                      aria-label={`Component ${node.fact.subject}${node.zone ? ` in trust zone ${node.zone}` : ""}; source ${node.fact.locator}`}
+                      aria-pressed={selectedArchitectureFact?.locator === node.fact.locator}
+                      onClick={() => setSelectedArchitectureFact(node.fact)}
+                      onKeyDown={(event) => {
+                        if (event.key === "Enter" || event.key === " ") {
+                          event.preventDefault();
+                          setSelectedArchitectureFact(node.fact);
+                        }
+                      }}
+                    >
+                      <rect
+                        x={node.x - 75}
+                        y={node.y - 26}
+                        width="150"
+                        height="52"
+                        rx="8"
+                        fill={selectedArchitectureFact?.locator === node.fact.locator ? "#dbeafe" : "#ffffff"}
+                        stroke="#475569"
+                        strokeWidth="2"
+                      />
+                      <text x={node.x} y={node.y - 3} textAnchor="middle">{node.fact.subject}</text>
+                      <text x={node.x} y={node.y + 15} textAnchor="middle">
+                        {node.zone
+                          ? `${node.fact.object ?? "type unknown"} / ${node.zone}`
+                          : node.fact.object ?? "type unknown"}
+                      </text>
+                    </g>)}
+                  </svg>
+                </div>}
+              {architectureNodes.length < allArchitectureNodes.length
+                && <p role="status">Graph view capped at 100 of {allArchitectureNodes.length} components.</p>}
+              {allArchitectureConnections.length > drawnConnectionCount
+                && <p role="status">
+                  {allArchitectureConnections.length - drawnConnectionCount} connections are not drawn because
+                  an endpoint is missing or the graph view reached its limit.
+                </p>}
+              {selectedArchitectureFact && <article aria-label="Selected architecture evidence">
+                <h5>{selectedArchitectureFact.predicate}: {selectedArchitectureFact.subject}</h5>
+                {selectedArchitectureFact.object && <p>Object: {selectedArchitectureFact.object}</p>}
+                <p>Evidence: {selectedArchitectureFact.evidence_level} / {selectedArchitectureFact.assertion_kind}</p>
+                <p>Source: <code>{selectedArchitectureFact.locator}</code></p>
+              </article>}
+            </section>
           </>}
         </section>
         <div className="grid">

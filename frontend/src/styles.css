@@ -16,6 +16,12 @@ header p { margin: 0 0 4px; color: #64748b; } header h2 { margin: 0; }
 .import-panel p { color: #475569; }
 .import-panel input[type="file"] { display: block; max-width: 100%; margin-top: 8px; }
 .fact-list { display: grid; gap: 8px; padding-left: 20px; overflow-wrap: anywhere; }
+.architecture-panel { margin-top: 20px; }
+.architecture-canvas { overflow-x: auto; border: 1px solid #dbe3ee; border-radius: 8px; background: #f8fafc; }
+.architecture-canvas svg { display: block; min-width: 680px; width: 100%; height: auto; }
+.architecture-canvas g[role="button"] { cursor: pointer; }
+.architecture-canvas g[role="button"]:focus rect,
+.architecture-canvas g[role="button"]:focus line { stroke: #2563eb; stroke-width: 3; }
 .grid { display: grid; grid-template-columns: repeat(3, minmax(220px, 1fr)); gap: 16px; }
 article { background: white; border: 1px solid #dde5ef; border-radius: 10px; padding: 18px; min-height: 220px; box-shadow: 0 2px 8px #20304a12; }
 .status { color: #a16207; font-weight: 700; }

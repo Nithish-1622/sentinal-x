@@ -14,7 +14,7 @@ Branch: dev-nith
 | Artifact service | IN_PROGRESS | 1 MB bounded raw JSON upload, exact-byte SHA-256, project-scoped immutable file store and extraction diagnostics; 10 tests |
 | AI service | VERIFIED | Offline fixture service and 2 pytest tests |
 | Validation service | IN_PROGRESS | Allowlisted dual-oracle state machine, deterministic project-scoped IDs, bounded append-only recovery ledger and retrieval API; approval references explicitly unverified; 13 Rust tests across service, ledger and simulator |
-| Frontend | IN_PROGRESS | React project create/list/open, upload → extraction → snapshot publish → reasoning/obligation flow, digest-verified canonical snapshot import/export, and persistent run history; no static sample findings; 6 component tests |
+| Frontend | IN_PROGRESS | React project create/list/open, upload → extraction → snapshot publish → reasoning/obligation flow, digest-verified canonical snapshot import/export, extracted-fact architecture graph with evidence selection, and persistent run history; no static sample findings; 6 component tests |
 | Synthetic fixture dataset | IN_PROGRESS | Three named policies (missing authorization, block all, corrected) with two bounded synthetic operations; no CAN/UDS frame generation |
 | Demo/Make automation | IN_PROGRESS | Make targets and PowerShell scripts |
 | CI/release verification | IN_PROGRESS | Workflow definition and release gates remain |
