@@ -13,9 +13,9 @@ Branch: dev-nith
 | Reasoning service | IN_PROGRESS | Deterministic bounded paths, candidate findings and pending-review obligations derived from digest-checked snapshots; service-owned JDBC persistence and explicit UNKNOWN authorization; 12 tests |
 | Artifact service | IN_PROGRESS | 1 MB bounded raw JSON upload, exact-byte SHA-256, project-scoped immutable file store and extraction diagnostics; 10 tests |
 | AI service | VERIFIED | Offline fixture service and 2 pytest tests |
-| Validation service | IN_PROGRESS | Allowlisted dual-oracle state machine, deterministic project-scoped IDs, bounded append-only recovery ledger and retrieval API; approval references explicitly unverified; 13 Rust tests across service, ledger and simulator |
+| Validation service | IN_PROGRESS | Allowlisted dual-oracle state machine, deterministic project-scoped IDs, bounded append-only recovery ledger and retrieval API; approval references explicitly unverified; 14 Rust tests across service, ledger and simulator |
 | Frontend | IN_PROGRESS | React project create/list/open, upload → extraction → snapshot publish → reasoning/obligation flow, digest-verified canonical snapshot import/export, extracted-fact architecture graph with evidence selection, and persistent run history; no static sample findings; 6 component tests |
-| Synthetic fixture dataset | IN_PROGRESS | Three named policies (missing authorization, block all, corrected) with two bounded synthetic operations; no CAN/UDS frame generation |
+| Synthetic fixture dataset | IN_PROGRESS | Seven-ECU logical topology matches the manifest and three implemented policies; 15–25 independently labeled weaknesses/control cases are unavailable and explicitly marked BLOCKED; no CAN/UDS frame generation |
 | Demo/Make automation | IN_PROGRESS | Make targets and PowerShell scripts |
 | CI/release verification | IN_PROGRESS | Workflow definition and release gates remain |
 | CI failure follow-up | VERIFIED | Python import-path fix passed locked sync + pytest locally and GitHub Actions run 7 |
@@ -37,6 +37,7 @@ Branch: dev-nith
 - Exact OCI image digests and package/security scan results are not yet resolved.
 - Linux vcan native execution is unavailable until a suitable Linux runner/profile is available.
 - Clang is unavailable on this Windows host; Rust 1.101.0 is installed and verified.
+- Research-evaluation dataset is BLOCKED: the fixture has seven ECUs and three implemented behavior variants, but no independently labeled 15–25 weakness/control cases or comparative benchmark results.
 - Docker Compose could not start because the Docker Desktop Linux engine was unavailable.
 - GNU Make is not installed on this Windows host; PowerShell test/build scripts were invoked directly, so Make recipe execution remains unverified here.
 - Compose configuration validates; workspace and reasoning services use separate PostgreSQL databases in Compose and persistent H2 for standalone local runs. Database/role provisioning and live PostgreSQL integration remain unverified.

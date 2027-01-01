@@ -171,4 +171,44 @@ mod tests {
         );
         assert_eq!(None, FixtureVariant::parse("arbitrary_payload"));
     }
+
+    #[test]
+    fn synthetic_dataset_manifest_matches_supported_topology_and_variants() {
+        let manifest: serde_json::Value = serde_json::from_str(include_str!(
+            "../../datasets/synthetic-vehicle/manifest.json"
+        ))
+        .unwrap();
+        let architecture: serde_json::Value = serde_json::from_str(include_str!(
+            "../../datasets/synthetic-vehicle/engineering-inputs/architecture.json"
+        ))
+        .unwrap();
+        let components = architecture["components"].as_array().unwrap();
+        assert!((6..=8).contains(&components.len()));
+        assert_eq!(
+            components.len() as u64,
+            manifest["ecu_count"].as_u64().unwrap()
+        );
+        assert!(manifest["seeded_weakness_count"].is_null());
+        assert!(manifest["control_case_count"].is_null());
+        assert_eq!(
+            "blocked_independent_labels_required",
+            manifest["evaluation_status"].as_str().unwrap()
+        );
+
+        let component_ids = components
+            .iter()
+            .map(|component| component["id"].as_str().unwrap())
+            .collect::<std::collections::HashSet<_>>();
+        assert_eq!(components.len(), component_ids.len());
+        for connection in architecture["connections"].as_array().unwrap() {
+            assert!(component_ids.contains(connection["from"].as_str().unwrap()));
+            assert!(component_ids.contains(connection["to"].as_str().unwrap()));
+        }
+
+        let variants = manifest["variants"].as_array().unwrap();
+        assert_eq!(3, variants.len());
+        for variant in variants {
+            assert!(FixtureVariant::parse(variant.as_str().unwrap()).is_some());
+        }
+    }
 }
