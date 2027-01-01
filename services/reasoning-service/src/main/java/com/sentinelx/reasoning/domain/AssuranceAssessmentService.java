@@ -46,6 +46,66 @@ public class AssuranceAssessmentService {
         return result;
     }
 
+    public ChangeImpactResult changeImpact(String projectId, String baseSnapshotId, String currentSnapshotId) {
+        if (baseSnapshotId == null || baseSnapshotId.isBlank()
+                || currentSnapshotId == null || currentSnapshotId.isBlank()
+                || baseSnapshotId.equals(currentSnapshotId)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Distinct base and current snapshot IDs are required");
+        }
+
+        var baseInput = loadAnalysisInput(projectId, baseSnapshotId);
+        var currentInput = loadAnalysisInput(projectId, currentSnapshotId);
+        var baseResult = engine.analyze(
+                projectId, baseSnapshotId, baseInput.snapshot().canonicalDigest(), baseInput.facts());
+        var currentResult = engine.analyze(
+                projectId, currentSnapshotId, currentInput.snapshot().canonicalDigest(), currentInput.facts());
+
+        Map<String, DeterministicAssuranceEngine.Fact> baseFacts = indexFacts(baseInput.facts());
+        Map<String, DeterministicAssuranceEngine.Fact> currentFacts = indexFacts(currentInput.facts());
+        List<DeterministicAssuranceEngine.Fact> addedFacts = currentFacts.entrySet().stream()
+                .filter(entry -> !baseFacts.containsKey(entry.getKey()))
+                .map(Map.Entry::getValue)
+                .toList();
+        List<DeterministicAssuranceEngine.Fact> removedFacts = baseFacts.entrySet().stream()
+                .filter(entry -> !currentFacts.containsKey(entry.getKey()))
+                .map(Map.Entry::getValue)
+                .toList();
+
+        return new ChangeImpactResult(
+                projectId,
+                baseSnapshotId,
+                baseInput.snapshot().canonicalDigest(),
+                currentSnapshotId,
+                currentInput.snapshot().canonicalDigest(),
+                addedFacts,
+                removedFacts,
+                baseResult.paths(),
+                currentResult.paths(),
+                baseResult.findings(),
+                currentResult.findings(),
+                "not_tracked",
+                new ConservativeTestPlan(
+                        "planned_not_run",
+                        true,
+                        List.of("unauthorized_protected_operation", "authorized_protected_operation"),
+                        List.of(),
+                        "Fact-to-test reverse dependencies are unavailable; retain the full synthetic oracle scope."));
+    }
+
+    private Map<String, DeterministicAssuranceEngine.Fact> indexFacts(
+            List<DeterministicAssuranceEngine.Fact> facts) {
+        Map<String, DeterministicAssuranceEngine.Fact> indexed = new TreeMap<>();
+        for (DeterministicAssuranceEngine.Fact fact : facts) {
+            try {
+                indexed.put(objectMapper.writeValueAsString(fact), fact);
+            } catch (JacksonException exception) {
+                throw new IllegalStateException("Validated snapshot fact could not be serialized", exception);
+            }
+        }
+        return indexed;
+    }
+
     public WhatIfResult whatIf(String projectId, String snapshotId, List<AuthorizationOverride> overrides) {
         if (overrides == null || overrides.isEmpty() || overrides.size() > 32) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
@@ -171,6 +231,28 @@ public class AssuranceAssessmentService {
     private record AnalysisInput(WorkspaceSnapshot snapshot, List<DeterministicAssuranceEngine.Fact> facts) { }
 
     public record AuthorizationOverride(String target, String state) { }
+
+    public record ConservativeTestPlan(
+            String status,
+            boolean fullFallbackRequired,
+            List<String> selectedCaseIds,
+            List<String> skippedCaseIds,
+            String selectionReason) { }
+
+    public record ChangeImpactResult(
+            String projectId,
+            String baseSnapshotId,
+            String baseSnapshotDigest,
+            String currentSnapshotId,
+            String currentSnapshotDigest,
+            List<DeterministicAssuranceEngine.Fact> addedFacts,
+            List<DeterministicAssuranceEngine.Fact> removedFacts,
+            List<DeterministicAssuranceEngine.PathResult> beforePaths,
+            List<DeterministicAssuranceEngine.PathResult> afterPaths,
+            List<DeterministicAssuranceEngine.Finding> beforeFindings,
+            List<DeterministicAssuranceEngine.Finding> afterFindings,
+            String assessmentFreshnessStatus,
+            ConservativeTestPlan testPlan) { }
 
     public record WhatIfResult(
             String projectId,

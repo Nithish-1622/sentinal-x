@@ -6,6 +6,8 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.sentinelx.reasoning.domain.AssuranceAssessmentService;
+import com.sentinelx.reasoning.domain.AssuranceAssessmentService.ChangeImpactResult;
+import com.sentinelx.reasoning.domain.AssuranceAssessmentService.ConservativeTestPlan;
 import com.sentinelx.reasoning.domain.AssuranceAssessmentService.AuthorizationOverride;
 import com.sentinelx.reasoning.domain.AssuranceAssessmentService.WhatIfResult;
 import com.sentinelx.reasoning.domain.DeterministicAssuranceEngine;
@@ -55,6 +57,22 @@ class ReasoningControllerTest {
                         List.of(new ReasoningController.AuthorizationAssumption("DiagnosticECU", "SATISFIED")))));
         verify(assessmentService).whatIf(
                 "project-1", "snapshot-1", List.of(new AuthorizationOverride("DiagnosticECU", "SATISFIED")));
+    }
+
+    @Test
+    void changeImpactRouteDelegatesBothSnapshotIds() {
+        var result = new ChangeImpactResult(
+                "project-1", "snapshot-base", digest(), "snapshot-current", digest(),
+                List.of(), List.of(), List.of(), List.of(), List.of(), List.of(), "not_tracked",
+                new ConservativeTestPlan(
+                        "planned_not_run", true, List.of("unauthorized_protected_operation"),
+                        List.of(), "Dependency coverage is not available."));
+        when(assessmentService.changeImpact("project-1", "snapshot-base", "snapshot-current"))
+                .thenReturn(result);
+
+        assertEquals(result, controller.changeImpact("project-1",
+                new ReasoningController.ChangeImpactRequest("snapshot-base", "snapshot-current")));
+        verify(assessmentService).changeImpact("project-1", "snapshot-base", "snapshot-current");
     }
 
     private static String digest() {

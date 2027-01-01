@@ -2,6 +2,7 @@ package com.sentinelx.reasoning.api;
 
 import com.sentinelx.reasoning.domain.AssuranceAssessmentService;
 import com.sentinelx.reasoning.domain.AssuranceAssessmentService.AuthorizationOverride;
+import com.sentinelx.reasoning.domain.AssuranceAssessmentService.ChangeImpactResult;
 import com.sentinelx.reasoning.domain.AssuranceAssessmentService.WhatIfResult;
 import com.sentinelx.reasoning.domain.DeterministicAssuranceEngine;
 import com.sentinelx.reasoning.domain.ReasoningRepository;
@@ -56,6 +57,13 @@ public class ReasoningController {
         return assessmentService.assess(projectId, request.snapshotId());
     }
 
+    @PostMapping("/projects/{projectId}/change-impact")
+    public ChangeImpactResult changeImpact(
+            @PathVariable String projectId, @Valid @RequestBody ChangeImpactRequest request) {
+        return assessmentService.changeImpact(
+                projectId, request.baseSnapshotId(), request.currentSnapshotId());
+    }
+
     @GetMapping("/projects/{projectId}/paths")
     public List<JsonNode> paths(@PathVariable String projectId) {
         return repository.paths(projectId);
@@ -80,6 +88,10 @@ public class ReasoningController {
     }
 
     public record AssessmentRequest(@NotBlank String snapshotId) { }
+
+    public record ChangeImpactRequest(
+            @NotBlank @Size(max = 128) String baseSnapshotId,
+            @NotBlank @Size(max = 128) String currentSnapshotId) { }
 
     public record WhatIfRequest(
             @NotBlank @Size(max = 128) String snapshotId,

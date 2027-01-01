@@ -117,6 +117,43 @@ class ReasoningPersistenceTest {
         assertTrue(repository.assessments("project-1").isEmpty());
     }
 
+    @Test
+    void changeImpactComparesFactsAndUsesUnexecutedFullFallbackWhenDependenciesAreUnknown() {
+        String currentPayload = """
+                {"facts":[
+                  {"predicate":"component_present","subject":"TCU","object":"ecu","locator":"$.components[0]","evidence_level":"E3","assertion_kind":"static"},
+                  {"predicate":"component_present","subject":"DiagnosticECU","object":"ecu","locator":"$.components[1]","evidence_level":"E3","assertion_kind":"static"},
+                  {"predicate":"trust_zone","subject":"TCU","object":"external_connected","locator":"$.components[0].trust_zone","evidence_level":"E3","assertion_kind":"static"},
+                  {"predicate":"trust_zone","subject":"DiagnosticECU","object":"diagnostic","locator":"$.components[1].trust_zone","evidence_level":"E3","assertion_kind":"static"}
+                ]}
+                """;
+        given(snapshotProvider.fetch("project-1", "snapshot-base"))
+                .willReturn(new WorkspaceSnapshot(
+                        "snapshot-base", "project-1", digest(SNAPSHOT_PAYLOAD), SNAPSHOT_PAYLOAD));
+        given(snapshotProvider.fetch("project-1", "snapshot-current"))
+                .willReturn(new WorkspaceSnapshot(
+                        "snapshot-current", "project-1", digest(currentPayload), currentPayload));
+
+        var result = assessmentService.changeImpact("project-1", "snapshot-base", "snapshot-current");
+
+        assertEquals(1, result.removedFacts().size());
+        assertEquals("communicates_with", result.removedFacts().getFirst().predicate());
+        assertTrue(result.addedFacts().isEmpty());
+        assertEquals(1, result.beforePaths().size());
+        assertTrue(result.afterPaths().isEmpty());
+        assertEquals(1, result.beforeFindings().size());
+        assertTrue(result.afterFindings().isEmpty());
+        assertEquals("not_tracked", result.assessmentFreshnessStatus());
+        assertEquals("planned_not_run", result.testPlan().status());
+        assertTrue(result.testPlan().fullFallbackRequired());
+        assertEquals(List.of(
+                "unauthorized_protected_operation",
+                "authorized_protected_operation"), result.testPlan().selectedCaseIds());
+        assertTrue(result.testPlan().skippedCaseIds().isEmpty());
+        assertTrue(repository.assessments("project-1").isEmpty());
+        assertTrue(repository.findings("project-1").isEmpty());
+    }
+
     private static String digest(String payload) {
         try {
             var digest = java.security.MessageDigest.getInstance("SHA-256")
