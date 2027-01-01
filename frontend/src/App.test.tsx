@@ -263,6 +263,45 @@ describe("Sentinel-X Studio", () => {
       })
       .mockResolvedValueOnce({
         ok: true,
+        json: async () => [
+          {
+            id: "snapshot-old",
+            project_id: "demo-project",
+            schema_version: "1.0",
+            canonical_digest: "sha256:base",
+            snapshot_payload: "{}",
+            status: "published",
+            published_at: "2026-12-31T00:00:00Z",
+          },
+          {
+            id: "snapshot-1",
+            project_id: "demo-project",
+            schema_version: "1.0",
+            canonical_digest: "sha256:published",
+            snapshot_payload: snapshotPayload,
+            status: "published",
+            published_at: "2027-01-01T00:00:00Z",
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          project_id: "demo-project",
+          base_snapshot_id: "snapshot-old",
+          base_snapshot_digest: "sha256:base",
+          current_snapshot_id: "snapshot-1",
+          current_snapshot_digest: "sha256:published",
+          added_facts: [extractedFacts[4]],
+          removed_facts: [],
+          added_count: 1,
+          removed_count: 0,
+          test_selection_status: "not_computed",
+          stale_assessment_status: "not_tracked",
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
         json: async () => ({
           id: "proposal-1",
           provider_mode: "fixture",
@@ -350,16 +389,26 @@ describe("Sentinel-X Studio", () => {
     expect(assuranceOverview).toHaveTextContent("conditional 1");
     expect(assuranceOverview).toHaveTextContent("Pending-review obligations: 1 of 1");
     expect(assuranceOverview).toHaveTextContent("Freshness across snapshots: Not tracked");
-    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledTimes(5);
     expect(fetchMock.mock.calls[0][0]).toBe("/api/artifact/extractions");
     expect(fetchMock.mock.calls[0][1].body).toBeInstanceOf(File);
     expect(fetchMock.mock.calls[3][0]).toBe("/api/reasoning/projects/demo-project/assessments");
     expect(JSON.parse(fetchMock.mock.calls[3][1].body as string)).toEqual({ snapshot_id: "snapshot-1" });
+    expect(fetchMock.mock.calls[4][0]).toBe("/api/workspace/projects/demo-project/snapshots");
     expect(screen.getByText(/component_present: TCU/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Compare snapshots" }));
+    const snapshotDiffRegion = await screen.findByRole("region", { name: "Snapshot comparison result" });
+    expect(snapshotDiffRegion).toHaveTextContent("Added facts: 1; removed facts: 0");
+    expect(snapshotDiffRegion).toHaveTextContent("Assessment freshness: not tracked. Test selection: not computed.");
+    expect(fetchMock.mock.calls[5][0]).toBe("/api/workspace/projects/demo-project/snapshot-diffs");
+    expect(JSON.parse(fetchMock.mock.calls[5][1].body as string)).toEqual({
+      base_snapshot_id: "snapshot-old",
+      current_snapshot_id: "snapshot-1",
+    });
     fireEvent.click(screen.getByRole("button", { name: "Draft AI threat proposal" }));
     expect(await screen.findByRole("region", { name: "AI proposal for finding-1" }))
       .toHaveTextContent("draft only");
-    const aiRequest = fetchMock.mock.calls[4];
+    const aiRequest = fetchMock.mock.calls[6];
     expect(aiRequest[0]).toBe("/api/ai/projects/demo-project/ai/proposals");
     expect(JSON.parse(aiRequest[1].body as string)).toMatchObject({
       kind: "threat",
@@ -377,7 +426,7 @@ describe("Sentinel-X Studio", () => {
     fireEvent.click(screen.getByRole("button", { name: "What-if: enforce authorization" }));
     expect(await screen.findByRole("region", { name: "Mitigation what-if for finding-1" }))
       .toHaveTextContent("counterfactual prediction only");
-    const whatIfRequest = fetchMock.mock.calls[5];
+    const whatIfRequest = fetchMock.mock.calls[7];
     expect(whatIfRequest[0]).toBe("/api/reasoning/projects/demo-project/what-if");
     expect(JSON.parse(whatIfRequest[1].body as string)).toEqual({
       snapshot_id: "snapshot-1",
@@ -404,7 +453,7 @@ describe("Sentinel-X Studio", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Export canonical IR" }));
     await waitFor(() => expect(downloadName).toBe("sentinelx-snapshot-snapshot-1.json"));
-    expect(fetchMock.mock.calls[6][0])
+    expect(fetchMock.mock.calls[8][0])
       .toBe("/api/workspace/projects/demo-project/snapshots/snapshot-1");
     expect(createObjectUrl).toHaveBeenCalledWith(expect.objectContaining({
       type: "application/json",

@@ -64,6 +64,11 @@ text; open it in a browser to print or save as PDF.
 The assessment overview summarizes actual finding/risk-state counts, path
 statuses, pending-review obligations and coverage flags; cross-snapshot
 freshness is explicitly not tracked.
+The workspace API can compare two published snapshots in the same project and
+return digest-verified added/removed fact sets. It does not yet mark prior
+assessments stale, calculate reverse dependencies, or select impacted tests.
+The UI can display this fact-level comparison when an earlier snapshot exists,
+while labeling freshness tracking and test selection as unavailable.
 Candidate paths also produce pending-review dual-oracle obligations; no
 reviewer identity or approval is inferred by the demo.
 The mitigation preview can temporarily assume authorization is satisfied for

@@ -103,6 +103,20 @@ type StoredSnapshot = {
   published_at: string;
 };
 
+type SnapshotDiff = {
+  project_id: string;
+  base_snapshot_id: string;
+  base_snapshot_digest: string;
+  current_snapshot_id: string;
+  current_snapshot_digest: string;
+  added_facts: ExtractedFact[];
+  removed_facts: ExtractedFact[];
+  added_count: number;
+  removed_count: number;
+  test_selection_status: "not_computed";
+  stale_assessment_status: "not_tracked";
+};
+
 type SnapshotPayload = {
   source_artifact_hash: string;
   facts: ExtractedFact[];
@@ -214,6 +228,36 @@ function isExtractedFact(value: unknown): value is ExtractedFact {
     && typeof value.assertion_kind === "string"
     && (value.declared_value === undefined || typeof value.declared_value === "string")
     && (value.truth_state === undefined || typeof value.truth_state === "string");
+}
+
+function isStoredSnapshot(value: unknown): value is StoredSnapshot {
+  return isRecord(value)
+    && typeof value.id === "string"
+    && typeof value.project_id === "string"
+    && typeof value.schema_version === "string"
+    && typeof value.canonical_digest === "string"
+    && typeof value.snapshot_payload === "string"
+    && typeof value.status === "string"
+    && typeof value.published_at === "string";
+}
+
+function isSnapshotDiff(value: unknown): value is SnapshotDiff {
+  return isRecord(value)
+    && typeof value.project_id === "string"
+    && typeof value.base_snapshot_id === "string"
+    && typeof value.base_snapshot_digest === "string"
+    && typeof value.current_snapshot_id === "string"
+    && typeof value.current_snapshot_digest === "string"
+    && Array.isArray(value.added_facts)
+    && value.added_facts.every(isExtractedFact)
+    && Array.isArray(value.removed_facts)
+    && value.removed_facts.every(isExtractedFact)
+    && Number.isInteger(value.added_count)
+    && value.added_count === value.added_facts.length
+    && Number.isInteger(value.removed_count)
+    && value.removed_count === value.removed_facts.length
+    && value.test_selection_status === "not_computed"
+    && value.stale_assessment_status === "not_tracked";
 }
 
 function isRevisionProposal(value: unknown): value is RevisionProposal {
@@ -633,6 +677,11 @@ export default function App() {
   const [importedSnapshot, setImportedSnapshot] = useState<ImportedSnapshot | null>(null);
   const [extraction, setExtraction] = useState<ExtractionResult | null>(null);
   const [snapshot, setSnapshot] = useState<SnapshotResult | null>(null);
+  const [snapshotHistory, setSnapshotHistory] = useState<StoredSnapshot[]>([]);
+  const [diffBaseSnapshotId, setDiffBaseSnapshotId] = useState("");
+  const [snapshotDiff, setSnapshotDiff] = useState<SnapshotDiff | null>(null);
+  const [snapshotDiffBusy, setSnapshotDiffBusy] = useState(false);
+  const [snapshotDiffError, setSnapshotDiffError] = useState("");
   const [revisionProposal, setRevisionProposal] = useState<RevisionProposal | null>(null);
   const [revisionBusy, setRevisionBusy] = useState(false);
   const [revisionError, setRevisionError] = useState("");
@@ -650,7 +699,8 @@ export default function App() {
   const [whatIfBusy, setWhatIfBusy] = useState(false);
   const [whatIfError, setWhatIfError] = useState("");
   const projectChangeDisabled = projectBusy || importBusy || irImportBusy
-    || revisionBusy || busy || historyBusy || exportBusy || reportBusy || aiProposalBusy || whatIfBusy;
+    || revisionBusy || snapshotDiffBusy || busy || historyBusy || exportBusy
+    || reportBusy || aiProposalBusy || whatIfBusy;
 
   useEffect(() => {
     let active = true;
@@ -680,6 +730,10 @@ export default function App() {
     setProjectName(project.name);
     setExtraction(null);
     setSnapshot(null);
+    setSnapshotHistory([]);
+    setDiffBaseSnapshotId("");
+    setSnapshotDiff(null);
+    setSnapshotDiffError("");
     setRevisionProposal(null);
     setRevisionError("");
     setAssessment(null);
@@ -776,12 +830,68 @@ export default function App() {
     }
   }
 
+  async function refreshSnapshotHistory(currentSnapshotId?: string) {
+    setSnapshotDiffError("");
+    try {
+      const history: unknown = await getJson<unknown>(
+        `/api/workspace/projects/${encodeURIComponent(projectId)}/snapshots`,
+      );
+      if (!Array.isArray(history) || !history.every(isStoredSnapshot)) {
+        throw new Error("Workspace snapshot history response is invalid.");
+      }
+      setSnapshotHistory(history);
+      if (currentSnapshotId) {
+        const previousSnapshots = history.filter((item) =>
+          item.project_id === projectId && item.id !== currentSnapshotId && item.status === "published");
+        setDiffBaseSnapshotId(previousSnapshots.at(-1)?.id ?? "");
+      } else if (!history.some((item) => item.id === diffBaseSnapshotId)) {
+        setDiffBaseSnapshotId("");
+      }
+    } catch (e) {
+      setSnapshotDiffError(e instanceof Error ? e.message : "Unable to load snapshot history.");
+    }
+  }
+
+  async function compareCurrentSnapshot() {
+    setSnapshotDiffBusy(true);
+    setSnapshotDiff(null);
+    setSnapshotDiffError("");
+    try {
+      if (!snapshot || !diffBaseSnapshotId || diffBaseSnapshotId === snapshot.id) {
+        throw new Error("Choose an earlier project snapshot to compare.");
+      }
+      const base = snapshotHistory.find((item) =>
+        item.id === diffBaseSnapshotId && item.project_id === projectId && item.status === "published");
+      if (!base) throw new Error("The selected base snapshot is not in this project.");
+
+      const value: unknown = await postJson<unknown>(
+        `/api/workspace/projects/${encodeURIComponent(projectId)}/snapshot-diffs`,
+        { base_snapshot_id: base.id, current_snapshot_id: snapshot.id },
+      );
+      if (!isSnapshotDiff(value)
+          || value.project_id !== projectId
+          || value.base_snapshot_id !== base.id
+          || value.base_snapshot_digest !== base.canonical_digest
+          || value.current_snapshot_id !== snapshot.id
+          || value.current_snapshot_digest !== snapshot.canonical_digest) {
+        throw new Error("Snapshot comparison response does not match the selected snapshots.");
+      }
+      setSnapshotDiff(value);
+    } catch (e) {
+      setSnapshotDiffError(e instanceof Error ? e.message : "Unable to compare project snapshots.");
+    } finally {
+      setSnapshotDiffBusy(false);
+    }
+  }
+
   async function importTopology(file: File) {
     setImportBusy(true);
     setImportError("");
     setExportError("");
     setExtraction(null);
     setSnapshot(null);
+    setSnapshotDiff(null);
+    setSnapshotDiffError("");
     setRevisionProposal(null);
     setRevisionError("");
     setAssessment(null);
@@ -842,6 +952,8 @@ export default function App() {
         `/api/reasoning/projects/${encodeURIComponent(projectId)}/assessments`,
         { snapshot_id: published.id },
       ));
+      setSnapshotDiff(null);
+      await refreshSnapshotHistory(published.id);
     } catch (e) {
       setImportError(e instanceof Error ? e.message : "Unable to complete import and assessment.");
     } finally {
@@ -1416,6 +1528,68 @@ export default function App() {
                 </section>}
               </section>
               <p role="status">Snapshot published: <code>{snapshot.canonical_digest}</code></p>
+              <section aria-label="Snapshot change impact">
+                <h4>Snapshot change impact</h4>
+                <p>
+                  Compare project-scoped published fact sets. This does not select tests,
+                  invalidate approvals, or track stale assessments.
+                </p>
+                {snapshotHistory.filter((item) =>
+                  item.project_id === projectId && item.id !== snapshot.id && item.status === "published").length
+                  === 0 && <p>No earlier published snapshot is available for comparison.</p>}
+                {snapshotHistory.some((item) =>
+                  item.project_id === projectId && item.id !== snapshot.id && item.status === "published")
+                  && <>
+                    <label htmlFor="snapshot-diff-base">Compare against</label>
+                    <select
+                      id="snapshot-diff-base"
+                      value={diffBaseSnapshotId}
+                      disabled={snapshotDiffBusy}
+                      onChange={(event) => {
+                        setDiffBaseSnapshotId(event.target.value);
+                        setSnapshotDiff(null);
+                        setSnapshotDiffError("");
+                      }}
+                    >
+                      {snapshotHistory.filter((item) =>
+                        item.project_id === projectId && item.id !== snapshot.id && item.status === "published")
+                        .map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.id} — {item.published_at}
+                          </option>
+                        ))}
+                    </select>
+                    <button
+                      onClick={() => { void compareCurrentSnapshot(); }}
+                      disabled={snapshotDiffBusy || !diffBaseSnapshotId}
+                    >
+                      {snapshotDiffBusy ? "Comparing snapshots…" : "Compare snapshots"}
+                    </button>
+                  </>}
+                {snapshotDiffError && <p className="error" role="alert">{snapshotDiffError}</p>}
+                {snapshotDiff && <section aria-label="Snapshot comparison result">
+                  <p role="status">
+                    Added facts: {snapshotDiff.added_count}; removed facts: {snapshotDiff.removed_count}.
+                  </p>
+                  <p>Assessment freshness: not tracked. Test selection: not computed.</p>
+                  <h5>Added facts</h5>
+                  {!snapshotDiff.added_facts.length && <p>None.</p>}
+                  <ul>{snapshotDiff.added_facts.map((fact, index) => (
+                    <li key={`added-${fact.locator}-${index}`}>
+                      <code>{fact.locator}</code> — {fact.predicate}: {fact.subject}
+                      {fact.object ? ` → ${fact.object}` : ""}
+                    </li>
+                  ))}</ul>
+                  <h5>Removed facts</h5>
+                  {!snapshotDiff.removed_facts.length && <p>None.</p>}
+                  <ul>{snapshotDiff.removed_facts.map((fact, index) => (
+                    <li key={`removed-${fact.locator}-${index}`}>
+                      <code>{fact.locator}</code> — {fact.predicate}: {fact.subject}
+                      {fact.object ? ` → ${fact.object}` : ""}
+                    </li>
+                  ))}</ul>
+                </section>}
+              </section>
               <button onClick={exportCanonicalSnapshot} disabled={exportBusy}>
                 {exportBusy ? "Preparing canonical IR..." : "Export canonical IR"}
               </button>
