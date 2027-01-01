@@ -1,5 +1,5 @@
 $ErrorActionPreference = "Stop"
-Set-Location "K:\sentinal-x"
+Set-Location (Split-Path -Parent $PSScriptRoot)
 & mvn -f services/java/pom.xml dependency:go-offline
 Push-Location frontend
 npm ci

@@ -38,8 +38,13 @@ provider requests. A hosted OpenAI provider is opt-in: set
 before the selected assessment context is sent outside the service. AI
 responses are schema-validated drafts, are not persisted, and never become
 authoritative findings.
-Published service and infrastructure ports bind to loopback only by default;
-the demo does not include OIDC/RBAC or project-membership authorization.
+Published service and infrastructure ports bind to loopback only by default.
+The workspace is intentionally configured as `local-demo` and permits UI/API
+calls, but reviewer approvals still require an authenticated identity and a
+trusted project reviewer membership. Production OIDC deployments configure
+`sentinelx.oidc.issuer-uri` and `sentinelx.oidc.audience`; local-demo and OIDC
+modes cannot be enabled together. Without either mode, workspace APIs are
+deny-by-default.
 The demo workspace can import a JSON topology up to 1 MB. Uploaded bytes are
 stored in the project-scoped `artifact-data` volume, while extracted facts,
 artifact references and snapshot digests are recorded by the workspace service.
