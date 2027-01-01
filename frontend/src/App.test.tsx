@@ -204,6 +204,7 @@ describe("Sentinel-X Studio", () => {
           snapshot_digest: "sha256:published",
           findings: [{
             id: "finding-1",
+            target: "DiagnosticECU",
             classification: "potential_threat",
             disposition: "under_investigation",
             title: "Potential unauthorized diagnostic access",
@@ -249,6 +250,35 @@ describe("Sentinel-X Studio", () => {
           },
           authoritative: false,
           review_required: true,
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          project_id: "demo-project",
+          snapshot_id: "snapshot-1",
+          snapshot_digest: "sha256:published",
+          counterfactual_only: true,
+          assumptions: ["authorization_enforced for DiagnosticECU is SATISFIED"],
+          before: [{
+            id: "path-1",
+            goal: "External access to diagnostic operations",
+            status: "conditional",
+            nodes: ["TCU", "DiagnosticECU"],
+            evidence: ["$.connections[0]"],
+            prerequisites: [],
+            search_complete: true,
+          }],
+          after: [{
+            id: "path-1",
+            goal: "External access to diagnostic operations",
+            status: "blocked",
+            nodes: ["TCU", "DiagnosticECU"],
+            evidence: ["$.connections[0]"],
+            prerequisites: [],
+            search_complete: true,
+          }],
+          limitations: ["No revised artifact, build, or simulator run was executed."],
         }),
       })
       .mockResolvedValueOnce({
@@ -303,9 +333,19 @@ describe("Sentinel-X Studio", () => {
       context: {
         finding: {
           id: "finding-1",
+          target: "DiagnosticECU",
           evidence: ["$.connections[0]"],
         },
       },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "What-if: enforce authorization" }));
+    expect(await screen.findByRole("region", { name: "Mitigation what-if for finding-1" }))
+      .toHaveTextContent("counterfactual prediction only");
+    const whatIfRequest = fetchMock.mock.calls[5];
+    expect(whatIfRequest[0]).toBe("/api/reasoning/projects/demo-project/what-if");
+    expect(JSON.parse(whatIfRequest[1].body as string)).toEqual({
+      snapshot_id: "snapshot-1",
+      authorization_overrides: [{ target: "DiagnosticECU", state: "SATISFIED" }],
     });
     fireEvent.keyDown(screen.getByRole("button", {
       name: "Connection TCU to DiagnosticECU; source $.connections[0]",
@@ -315,7 +355,7 @@ describe("Sentinel-X Studio", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Export canonical IR" }));
     await waitFor(() => expect(downloadName).toBe("sentinelx-snapshot-snapshot-1.json"));
-    expect(fetchMock.mock.calls[5][0])
+    expect(fetchMock.mock.calls[6][0])
       .toBe("/api/workspace/projects/demo-project/snapshots/snapshot-1");
     expect(createObjectUrl).toHaveBeenCalledWith(expect.objectContaining({
       type: "application/json",

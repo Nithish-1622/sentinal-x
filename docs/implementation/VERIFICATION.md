@@ -8,7 +8,7 @@
 | G4 Ingestion | IN_PROGRESS | `cargo test --workspace --locked` | JSON hash, malformed input and topology fact tests |
 | G5 Reasoning | IN_PROGRESS | `mvn -f services/reasoning-service/pom.xml test` | 12 reasoning tests cover three-valued logic, static-vs-declared facts, bounded routes, pending-review obligation persistence and H2 storage; live cross-service/PostgreSQL test remains blocked by Docker |
 | G6 Validation | IN_PROGRESS | `cargo test --workspace --locked` | Allowlisted fixtures, project-scoped handler/list/get behavior, malformed-input errors, append/reopen idempotency and partial-tail recovery; approval reference deliberately reported `not_verified` |
-| G7 Mitigation | NOT_STARTED | | |
+| G7 Mitigation | IN_PROGRESS | `mvn -f services/java/pom.xml -pl :reasoning-service -DforkCount=0 test`; `Push-Location frontend; npm test; npm run build` | A bounded authorization assumption produces before/after paths and is explicitly counterfactual-only; persistence tests verify the baseline assessment and evidence remain unchanged. Artifact revision, build and simulator validation are not implemented. |
 | G8 Change impact | NOT_STARTED | | |
 | G9 Distribution | NOT_STARTED | | |
 | G10 UI | IN_PROGRESS | `Push-Location frontend; npm test; npm run build` | Component tests cover project workflows, upload/assessment, snapshot import/export, assessment report export, graph evidence selection, persisted run history and AI provider/proposal UX; browser E2E and full accessibility verification remain incomplete |
@@ -38,3 +38,5 @@
 - From `frontend`: `npm test` — 7 passed; `npm run build` — TypeScript check and Vite production build passed. Tests include fixture/live provider status, unchecked external-processing consent, and a non-authoritative fixture proposal request.
 - From `services/ai-service`: `uv run --locked pytest -q` — 9 passed, 1 skipped. The skip is the opt-in live-provider contract test because provider credentials were not configured; mocked provider and no-egress/consent behavior passed.
 - `docker compose config -q` — passed after AI provider environment configuration; service/image startup remains unverified because the Docker Linux engine is unavailable.
+- `mvn -f services/java/pom.xml -pl :reasoning-service -DforkCount=0 test` — 15 passed, 0 failures/errors/skips, including counterfactual non-persistence, invalid-target rejection, and engine behavior.
+- From `frontend`: `npm test` — 7 passed; `npm run build` — TypeScript check and Vite production build passed with the mitigation preview flow.

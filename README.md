@@ -36,7 +36,8 @@ provider requests. A hosted OpenAI provider is opt-in: set
 `SENTINELX_OPENAI_API_KEY`, and `SENTINELX_OPENAI_MODEL` in an uncommitted
 `.env` file. Each live proposal request also requires explicit UI consent
 before the selected assessment context is sent outside the service. AI
-responses are schema-validated drafts and never authoritative findings.
+responses are schema-validated drafts, are not persisted, and never become
+authoritative findings.
 Published service and infrastructure ports bind to loopback only by default;
 the demo does not include OIDC/RBAC or project-membership authorization.
 The demo workspace can import a JSON topology up to 1 MB. Uploaded bytes are
@@ -57,6 +58,11 @@ diagnostics and limitations; simulator run observations remain in separate
 project run history and are not represented as included in that report.
 Candidate paths also produce pending-review dual-oracle obligations; no
 reviewer identity or approval is inferred by the demo.
+The mitigation preview can temporarily assume authorization is satisfied for
+a statically evidenced diagnostic component and compare before/after paths.
+It is a counterfactual prediction only: it does not revise artifacts, run a
+build or simulator, or change stored evidence/findings. Other mitigation
+controls and alternatives are not yet modeled.
 The validation service runs an in-process dual-oracle state machine against
 three named synthetic fixtures and returns a deterministic trace. It emits no
 CAN/UDS traffic; results are stored in the validation service's append-only

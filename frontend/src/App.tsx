@@ -161,6 +161,31 @@ function isThreatProposalResponse(value: unknown): value is ThreatProposalRespon
     && value.proposal.missing_evidence.every((item) => typeof item === "string");
 }
 
+function isWhatIfPath(value: unknown): value is WhatIfPath {
+  return isRecord(value)
+    && typeof value.id === "string"
+    && typeof value.goal === "string"
+    && (value.status === "blocked" || value.status === "supported" || value.status === "conditional")
+    && Array.isArray(value.nodes)
+    && value.nodes.every((node) => typeof node === "string");
+}
+
+function isWhatIfResponse(value: unknown): value is WhatIfResponse {
+  return isRecord(value)
+    && typeof value.project_id === "string"
+    && typeof value.snapshot_id === "string"
+    && typeof value.snapshot_digest === "string"
+    && value.counterfactual_only === true
+    && Array.isArray(value.assumptions)
+    && value.assumptions.every((item) => typeof item === "string")
+    && Array.isArray(value.before)
+    && value.before.every(isWhatIfPath)
+    && Array.isArray(value.after)
+    && value.after.every(isWhatIfPath)
+    && Array.isArray(value.limitations)
+    && value.limitations.every((item) => typeof item === "string");
+}
+
 function isExtractedFact(value: unknown): value is ExtractedFact {
   return isRecord(value)
     && Object.keys(value).every((key) => extractedFactFields.has(key))
@@ -285,6 +310,7 @@ type AssessmentResult = {
   snapshot_digest: string;
   findings: Array<{
     id: string;
+    target: string;
     classification: string;
     disposition: string;
     title: string;
@@ -338,6 +364,26 @@ type ThreatProposalResponse = {
 
 type FindingProposal = ThreatProposalResponse & { finding_id: string };
 
+type WhatIfPath = {
+  id: string;
+  goal: string;
+  status: "blocked" | "supported" | "conditional";
+  nodes: string[];
+};
+
+type WhatIfResponse = {
+  project_id: string;
+  snapshot_id: string;
+  snapshot_digest: string;
+  counterfactual_only: true;
+  assumptions: string[];
+  before: WhatIfPath[];
+  after: WhatIfPath[];
+  limitations: string[];
+};
+
+type FindingWhatIf = WhatIfResponse & { finding_id: string };
+
 export default function App() {
   const [projectId, setProjectId] = useState("demo-project");
   const [projectName, setProjectName] = useState("Synthetic Automotive Demo");
@@ -371,8 +417,11 @@ export default function App() {
   const [aiProposal, setAiProposal] = useState<FindingProposal | null>(null);
   const [aiProposalBusy, setAiProposalBusy] = useState(false);
   const [aiProposalError, setAiProposalError] = useState("");
+  const [whatIfResult, setWhatIfResult] = useState<FindingWhatIf | null>(null);
+  const [whatIfBusy, setWhatIfBusy] = useState(false);
+  const [whatIfError, setWhatIfError] = useState("");
   const projectChangeDisabled = projectBusy || importBusy || irImportBusy
-    || busy || historyBusy || exportBusy || reportBusy || aiProposalBusy;
+    || busy || historyBusy || exportBusy || reportBusy || aiProposalBusy || whatIfBusy;
 
   useEffect(() => {
     let active = true;
@@ -407,6 +456,8 @@ export default function App() {
     setAiProposal(null);
     setAiProposalError("");
     setAiExternalConsent(false);
+    setWhatIfResult(null);
+    setWhatIfError("");
     setResult(null);
     setRunHistory([]);
     setImportError("");
@@ -501,6 +552,8 @@ export default function App() {
     setAiProposal(null);
     setAiProposalError("");
     setAiExternalConsent(false);
+    setWhatIfResult(null);
+    setWhatIfError("");
     try {
       if (file.size === 0 || file.size > 1_000_000) {
         throw new Error("Choose a non-empty JSON artifact no larger than 1,000,000 bytes.");
@@ -778,6 +831,7 @@ export default function App() {
             snapshot_digest: snapshot.canonical_digest,
             finding: {
               id: finding.id,
+              target: finding.target,
               title: finding.title,
               classification: finding.classification,
               disposition: finding.disposition,
@@ -795,6 +849,34 @@ export default function App() {
       setAiProposalError(e instanceof Error ? e.message : "Unable to draft an AI proposal.");
     } finally {
       setAiProposalBusy(false);
+    }
+  }
+
+  async function previewAuthorizationMitigation(finding: AssessmentResult["findings"][number]) {
+    if (!snapshot) return;
+
+    setWhatIfBusy(true);
+    setWhatIfError("");
+    setWhatIfResult(null);
+    try {
+      const response = await postJson<unknown>(
+        `/api/reasoning/projects/${encodeURIComponent(projectId)}/what-if`,
+        {
+          snapshot_id: snapshot.id,
+          authorization_overrides: [{ target: finding.target, state: "SATISFIED" }],
+        },
+      );
+      if (!isWhatIfResponse(response)
+          || response.project_id !== projectId
+          || response.snapshot_id !== snapshot.id
+          || response.snapshot_digest !== snapshot.canonical_digest) {
+        throw new Error("Reasoning service returned an unsupported or mismatched what-if result.");
+      }
+      setWhatIfResult({ ...response, finding_id: finding.id });
+    } catch (e) {
+      setWhatIfError(e instanceof Error ? e.message : "Unable to preview the mitigation.");
+    } finally {
+      setWhatIfBusy(false);
     }
   }
 
@@ -958,6 +1040,7 @@ export default function App() {
               <p>Assessment <code>{assessment.id}</code> is bound to the published snapshot.</p>
               {aiCapabilitiesError && <p className="error" role="alert">{aiCapabilitiesError}</p>}
               {aiProposalError && <p className="error" role="alert">{aiProposalError}</p>}
+              {whatIfError && <p className="error" role="alert">{whatIfError}</p>}
               {!assessment.findings.length && <p>No candidate findings were derived from the available facts.</p>}
               {assessment.findings.map((finding) => (
                 <article key={finding.id}>
@@ -965,6 +1048,24 @@ export default function App() {
                   <p>{finding.classification} — {finding.disposition}; risk {finding.risk_state}</p>
                   <p>Evidence: {finding.evidence.join(", ") || "none"}</p>
                   <p>Missing evidence: {finding.missing_evidence.join(", ") || "none"}</p>
+                  <button
+                    onClick={() => previewAuthorizationMitigation(finding)}
+                    disabled={whatIfBusy}
+                  >
+                    {whatIfBusy ? "Evaluating counterfactual..." : "What-if: enforce authorization"}
+                  </button>
+                  {whatIfResult?.finding_id === finding.id && <section
+                    aria-label={`Mitigation what-if for ${finding.id}`}
+                  >
+                    <p>This is a counterfactual prediction only; evidence and findings are unchanged.</p>
+                    <p>Before: {whatIfResult.before.map((path) =>
+                      `${path.status}: ${path.nodes.join(" → ")}`).join("; ") || "No path found"}.</p>
+                    <p>After: {whatIfResult.after.map((path) =>
+                      `${path.status}: ${path.nodes.join(" → ")}`).join("; ") || "No path found"}.</p>
+                    <p>Assumptions: {whatIfResult.assumptions.join("; ")}</p>
+                    <ul>{whatIfResult.limitations.map((limitation) =>
+                      <li key={limitation}>{limitation}</li>)}</ul>
+                  </section>}
                   <button
                     onClick={() => draftThreatProposal(finding)}
                     disabled={!aiCapabilities
