@@ -17,6 +17,34 @@ async function getJson<T>(url: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+function uploadArtifact(
+  file: File,
+  projectId: string,
+  onProgress: (percentage: number) => void,
+): Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", "/api/artifact/extractions");
+    request.setRequestHeader("Content-Type", "application/octet-stream");
+    request.setRequestHeader("X-Project-Id", projectId);
+    request.setRequestHeader("X-Logical-Path", file.name);
+    request.setRequestHeader("X-Artifact-Kind", "application/json");
+    request.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress(Math.min(100, Math.floor((event.loaded / event.total) * 100)));
+      }
+    });
+    request.addEventListener("load", () => resolve({
+      ok: request.status >= 200 && request.status < 300,
+      status: request.status,
+      json: async () => JSON.parse(request.responseText) as unknown,
+    }));
+    request.addEventListener("error", () => reject(new Error("Artifact upload failed due to a network error.")));
+    request.addEventListener("abort", () => reject(new Error("Artifact upload was cancelled.")));
+    request.send(file);
+  });
+}
+
 type RunResult = {
   run_id: string;
   adversarial_oracle: string;
@@ -40,6 +68,35 @@ type Project = {
   scope: string;
   role?: string;
   archived_at?: string | null;
+};
+
+type KnowledgePack = {
+  pack_id: string;
+  version: string;
+  title: string;
+  coverage: string;
+  source_policy: string;
+  sources: Array<{
+    source_id: string;
+    taxonomy: string;
+    title: string;
+    uri: string;
+    revision: string;
+    terms_uri: string;
+    license_note: string;
+  }>;
+  entries: Array<{
+    entry_id: string;
+    kind: string;
+    title: string;
+    summary: string;
+    applicability: string[];
+    rule_ids: string[];
+    taxonomy_refs: string[];
+    mitigation_refs: string[];
+    mitigation_pattern: string;
+    evidence_limit: string;
+  }>;
 };
 
 type ExtractedFact = {
@@ -68,6 +125,12 @@ type ExtractionResult = {
   byte_size: number;
   diagnostics: string[];
   facts: ExtractedFact[];
+};
+
+type SourceArtifact = {
+  logical_path: string;
+  content_hash: string;
+  byte_size: number;
 };
 
 type RevisionProposal = {
@@ -103,10 +166,54 @@ type StoredSnapshot = {
   published_at: string;
 };
 
+type SnapshotDiff = {
+  project_id: string;
+  base_snapshot_id: string;
+  base_snapshot_digest: string;
+  current_snapshot_id: string;
+  current_snapshot_digest: string;
+  added_facts: ExtractedFact[];
+  removed_facts: ExtractedFact[];
+  added_count: number;
+  removed_count: number;
+  test_selection_status: "not_computed";
+  stale_assessment_status: "not_tracked";
+};
+
+type ChangeImpact = {
+  project_id: string;
+  base_snapshot_id: string;
+  base_snapshot_digest: string;
+  current_snapshot_id: string;
+  current_snapshot_digest: string;
+  before_paths: Array<{ id: string; status: string }>;
+  after_paths: Array<{ id: string; status: string }>;
+  before_findings: Array<{ id: string; target: string }>;
+  after_findings: Array<{ id: string; target: string }>;
+  assessment_freshness_status: "unchanged" | "no_prior_assessments" | "stale";
+  stale_assessments: Array<{
+    assessment_id: string;
+    snapshot_id: string;
+    snapshot_digest: string;
+    status: "current" | "stale";
+    superseded_by_snapshot_id: string | null;
+    superseded_by_snapshot_digest: string | null;
+    detected_at: string | null;
+  }>;
+  test_plan: {
+    status: "planned_not_run";
+    full_fallback_required: true;
+    selected_case_ids: string[];
+    skipped_case_ids: string[];
+    selection_reason: string;
+  };
+};
+
 type SnapshotPayload = {
   source_artifact_hash: string;
   facts: ExtractedFact[];
   coverage_flags: string[];
+  source_artifacts?: SourceArtifact[];
 };
 
 type ImportedSnapshot = {
@@ -128,7 +235,12 @@ const extractedFactFields = new Set([
   "declared_value",
   "truth_state",
 ]);
-const snapshotPayloadFields = new Set(["source_artifact_hash", "facts", "coverage_flags"]);
+const snapshotPayloadFields = new Set([
+  "source_artifact_hash",
+  "facts",
+  "coverage_flags",
+  "source_artifacts",
+]);
 const importedSnapshotFields = new Set([
   "schema_version",
   "project_id",
@@ -140,6 +252,40 @@ const importedSnapshotFields = new Set([
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isKnowledgePack(value: unknown): value is KnowledgePack {
+  return isRecord(value)
+    && typeof value.pack_id === "string"
+    && typeof value.version === "string"
+    && typeof value.title === "string"
+    && typeof value.coverage === "string"
+    && typeof value.source_policy === "string"
+    && Array.isArray(value.sources)
+    && value.sources.every((source) => isRecord(source)
+      && typeof source.source_id === "string"
+      && typeof source.taxonomy === "string"
+      && typeof source.title === "string"
+      && typeof source.uri === "string"
+      && source.uri.startsWith("https://")
+      && typeof source.revision === "string"
+      && typeof source.terms_uri === "string"
+      && source.terms_uri.startsWith("https://")
+      && typeof source.license_note === "string")
+    && Array.isArray(value.entries)
+    && value.entries.every((entry) => isRecord(entry)
+      && typeof entry.entry_id === "string"
+      && typeof entry.kind === "string"
+      && typeof entry.title === "string"
+      && typeof entry.summary === "string"
+      && Array.isArray(entry.applicability)
+      && entry.applicability.every((item) => typeof item === "string")
+      && Array.isArray(entry.taxonomy_refs)
+      && entry.taxonomy_refs.every((item) => typeof item === "string")
+      && Array.isArray(entry.mitigation_refs)
+      && entry.mitigation_refs.every((item) => typeof item === "string")
+      && typeof entry.mitigation_pattern === "string"
+      && typeof entry.evidence_limit === "string");
 }
 
 function isAiCapabilities(value: unknown): value is AiCapabilities {
@@ -216,6 +362,108 @@ function isExtractedFact(value: unknown): value is ExtractedFact {
     && (value.truth_state === undefined || typeof value.truth_state === "string");
 }
 
+function isSourceArtifact(value: unknown): value is SourceArtifact {
+  return isRecord(value)
+    && Object.keys(value).every((key) => ["logical_path", "content_hash", "byte_size"].includes(key))
+    && typeof value.logical_path === "string"
+    && value.logical_path.length > 0
+    && value.logical_path.length <= 255
+    && typeof value.content_hash === "string"
+    && /^sha256:[a-f0-9]{64}$/.test(value.content_hash)
+    && typeof value.byte_size === "number"
+    && Number.isInteger(value.byte_size)
+    && value.byte_size > 0
+    && value.byte_size <= 1_000_000;
+}
+
+function isExtractionResult(value: unknown): value is ExtractionResult {
+  return isRecord(value)
+    && (value.status === "completed" || value.status === "failed")
+    && typeof value.logical_path === "string"
+    && value.logical_path.length > 0
+    && typeof value.content_hash === "string"
+    && /^[a-f0-9]{64}$/.test(value.content_hash)
+    && typeof value.storage_key === "string"
+    && value.storage_key.length > 0
+    && typeof value.byte_size === "number"
+    && Number.isInteger(value.byte_size)
+    && value.byte_size > 0
+    && value.byte_size <= 1_000_000
+    && Array.isArray(value.diagnostics)
+    && value.diagnostics.every((item) => typeof item === "string")
+    && Array.isArray(value.facts)
+    && value.facts.every(isExtractedFact);
+}
+
+function isStoredSnapshot(value: unknown): value is StoredSnapshot {
+  return isRecord(value)
+    && typeof value.id === "string"
+    && typeof value.project_id === "string"
+    && typeof value.schema_version === "string"
+    && typeof value.canonical_digest === "string"
+    && typeof value.snapshot_payload === "string"
+    && typeof value.status === "string"
+    && typeof value.published_at === "string";
+}
+
+function isSnapshotDiff(value: unknown): value is SnapshotDiff {
+  return isRecord(value)
+    && typeof value.project_id === "string"
+    && typeof value.base_snapshot_id === "string"
+    && typeof value.base_snapshot_digest === "string"
+    && typeof value.current_snapshot_id === "string"
+    && typeof value.current_snapshot_digest === "string"
+    && Array.isArray(value.added_facts)
+    && value.added_facts.every(isExtractedFact)
+    && Array.isArray(value.removed_facts)
+    && value.removed_facts.every(isExtractedFact)
+    && Number.isInteger(value.added_count)
+    && value.added_count === value.added_facts.length
+    && Number.isInteger(value.removed_count)
+    && value.removed_count === value.removed_facts.length
+    && value.test_selection_status === "not_computed"
+    && value.stale_assessment_status === "not_tracked";
+}
+
+function isChangeImpact(value: unknown): value is ChangeImpact {
+  const isSummary = (item: unknown): item is Record<string, unknown> => isRecord(item)
+    && typeof item.id === "string";
+  return isRecord(value)
+    && typeof value.project_id === "string"
+    && typeof value.base_snapshot_id === "string"
+    && typeof value.base_snapshot_digest === "string"
+    && typeof value.current_snapshot_id === "string"
+    && typeof value.current_snapshot_digest === "string"
+    && Array.isArray(value.before_paths)
+    && value.before_paths.every((item) => isSummary(item) && typeof item.status === "string")
+    && Array.isArray(value.after_paths)
+    && value.after_paths.every((item) => isSummary(item) && typeof item.status === "string")
+    && Array.isArray(value.before_findings)
+    && value.before_findings.every((item) => isSummary(item) && typeof item.target === "string")
+    && Array.isArray(value.after_findings)
+    && value.after_findings.every((item) => isSummary(item) && typeof item.target === "string")
+    && (value.assessment_freshness_status === "unchanged"
+      || value.assessment_freshness_status === "no_prior_assessments"
+      || value.assessment_freshness_status === "stale")
+    && Array.isArray(value.stale_assessments)
+    && value.stale_assessments.every((item) => isRecord(item)
+      && typeof item.assessment_id === "string"
+      && typeof item.snapshot_id === "string"
+      && typeof item.snapshot_digest === "string"
+      && item.status === "stale"
+      && typeof item.superseded_by_snapshot_id === "string"
+      && typeof item.superseded_by_snapshot_digest === "string"
+      && typeof item.detected_at === "string")
+    && isRecord(value.test_plan)
+    && value.test_plan.status === "planned_not_run"
+    && value.test_plan.full_fallback_required === true
+    && Array.isArray(value.test_plan.selected_case_ids)
+    && value.test_plan.selected_case_ids.every((id) => typeof id === "string")
+    && Array.isArray(value.test_plan.skipped_case_ids)
+    && value.test_plan.skipped_case_ids.length === 0
+    && typeof value.test_plan.selection_reason === "string";
+}
+
 function isRevisionProposal(value: unknown): value is RevisionProposal {
   return isRecord(value)
     && typeof value.proposal_id === "string"
@@ -268,7 +516,12 @@ function isSnapshotPayload(value: unknown): value is SnapshotPayload {
     && Array.isArray(value.facts)
     && value.facts.every(isExtractedFact)
     && Array.isArray(value.coverage_flags)
-    && value.coverage_flags.every((flag) => typeof flag === "string");
+    && value.coverage_flags.every((flag) => typeof flag === "string")
+    && (value.source_artifacts === undefined
+      || (Array.isArray(value.source_artifacts)
+        && value.source_artifacts.length > 0
+        && value.source_artifacts.length <= 10
+        && value.source_artifacts.every(isSourceArtifact)));
 }
 
 function canonicalJson(value: unknown): string {
@@ -291,6 +544,27 @@ async function sha256(value: string): Promise<string> {
   const digestHex = Array.from(new Uint8Array(digest),
     (byte) => byte.toString(16).padStart(2, "0")).join("");
   return `sha256:${digestHex}`;
+}
+
+async function sourceManifestMatches(payload: SnapshotPayload): Promise<boolean> {
+  if (!payload.source_artifacts) return true;
+  const paths = new Set<string>();
+  let totalBytes = 0;
+  for (let index = 0; index < payload.source_artifacts.length; index += 1) {
+    const artifact = payload.source_artifacts[index];
+    const pathKey = artifact.logical_path.toLowerCase();
+    if (paths.has(pathKey)
+        || (index > 0 && payload.source_artifacts[index - 1].logical_path >= artifact.logical_path)) {
+      return false;
+    }
+    paths.add(pathKey);
+    totalBytes += artifact.byte_size;
+  }
+  if (totalBytes > 5_000_000) return false;
+  if (payload.source_artifacts.length === 1) {
+    return payload.source_artifacts[0].content_hash === payload.source_artifact_hash;
+  }
+  return await sha256(canonicalJson(payload.source_artifacts)) === payload.source_artifact_hash;
 }
 
 function downloadBlob(blob: Blob, filename: string): void {
@@ -360,6 +634,7 @@ type AssessmentResult = {
     risk_state: string;
     evidence: string[];
     missing_evidence: string[];
+    knowledge_entry_ids: string[];
   }>;
   obligations: Array<{
     id: string;
@@ -412,6 +687,7 @@ function createAssessmentCsv(projectId: string, snapshotId: string, assessment: 
     "risk_state",
     "evidence",
     "missing_evidence",
+    "knowledge_entry_ids",
     "nodes",
     "prerequisites",
     "adversarial_oracle",
@@ -431,6 +707,7 @@ function createAssessmentCsv(projectId: string, snapshotId: string, assessment: 
       finding.risk_state,
       JSON.stringify(finding.evidence),
       JSON.stringify(finding.missing_evidence),
+      JSON.stringify(finding.knowledge_entry_ids),
       "",
       "",
       "",
@@ -448,6 +725,7 @@ function createAssessmentCsv(projectId: string, snapshotId: string, assessment: 
       "",
       JSON.stringify(path.evidence),
       "",
+      "",
       JSON.stringify(path.nodes),
       JSON.stringify(path.prerequisites),
       "",
@@ -464,6 +742,7 @@ function createAssessmentCsv(projectId: string, snapshotId: string, assessment: 
       "",
       "",
       JSON.stringify(obligation.evidence),
+      "",
       "",
       "",
       "",
@@ -488,6 +767,7 @@ function createPrintableAssessmentHtml(
           risk ${htmlText(finding.risk_state)}; target ${htmlText(finding.target)}</p>
         <p>Evidence: ${htmlText(finding.evidence.join(", ") || "none")}</p>
         <p>Missing evidence: ${htmlText(finding.missing_evidence.join(", ") || "none")}</p>
+        <p>Knowledge entries: ${htmlText(finding.knowledge_entry_ids.join(", ") || "none")}</p>
       </li>`).join("")}</ul>`
     : "<p>No candidate findings were derived from the available facts.</p>";
   const paths = assessment.paths.length
@@ -613,6 +893,9 @@ export default function App() {
   const [projectBusy, setProjectBusy] = useState(false);
   const [projectError, setProjectError] = useState("");
   const [newProjectName, setNewProjectName] = useState("");
+  const [knowledgePack, setKnowledgePack] = useState<KnowledgePack | null>(null);
+  const [knowledgeBusy, setKnowledgeBusy] = useState(false);
+  const [knowledgeError, setKnowledgeError] = useState("");
   const [result, setResult] = useState<RunResult | null>(null);
   const [runHistory, setRunHistory] = useState<RunResult[]>([]);
   const [historyBusy, setHistoryBusy] = useState(false);
@@ -628,11 +911,19 @@ export default function App() {
   const [error, setError] = useState("");
   const [importBusy, setImportBusy] = useState(false);
   const [importError, setImportError] = useState("");
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [irImportBusy, setIrImportBusy] = useState(false);
   const [irImportError, setIrImportError] = useState("");
   const [importedSnapshot, setImportedSnapshot] = useState<ImportedSnapshot | null>(null);
   const [extraction, setExtraction] = useState<ExtractionResult | null>(null);
+  const [sourceArtifacts, setSourceArtifacts] = useState<SourceArtifact[]>([]);
   const [snapshot, setSnapshot] = useState<SnapshotResult | null>(null);
+  const [snapshotHistory, setSnapshotHistory] = useState<StoredSnapshot[]>([]);
+  const [diffBaseSnapshotId, setDiffBaseSnapshotId] = useState("");
+  const [snapshotDiff, setSnapshotDiff] = useState<SnapshotDiff | null>(null);
+  const [changeImpact, setChangeImpact] = useState<ChangeImpact | null>(null);
+  const [snapshotDiffBusy, setSnapshotDiffBusy] = useState(false);
+  const [snapshotDiffError, setSnapshotDiffError] = useState("");
   const [revisionProposal, setRevisionProposal] = useState<RevisionProposal | null>(null);
   const [revisionBusy, setRevisionBusy] = useState(false);
   const [revisionError, setRevisionError] = useState("");
@@ -650,7 +941,8 @@ export default function App() {
   const [whatIfBusy, setWhatIfBusy] = useState(false);
   const [whatIfError, setWhatIfError] = useState("");
   const projectChangeDisabled = projectBusy || importBusy || irImportBusy
-    || revisionBusy || busy || historyBusy || exportBusy || reportBusy || aiProposalBusy || whatIfBusy;
+    || revisionBusy || snapshotDiffBusy || busy || historyBusy || exportBusy
+    || reportBusy || aiProposalBusy || whatIfBusy;
 
   useEffect(() => {
     let active = true;
@@ -679,7 +971,13 @@ export default function App() {
     setProjectId(project.id);
     setProjectName(project.name);
     setExtraction(null);
+    setSourceArtifacts([]);
     setSnapshot(null);
+    setSnapshotHistory([]);
+    setDiffBaseSnapshotId("");
+    setSnapshotDiff(null);
+    setChangeImpact(null);
+    setSnapshotDiffError("");
     setRevisionProposal(null);
     setRevisionError("");
     setAssessment(null);
@@ -719,6 +1017,25 @@ export default function App() {
       setProjectError(e instanceof Error ? e.message : "Unable to load projects.");
     } finally {
       setProjectBusy(false);
+    }
+  }
+
+  async function loadKnowledgePack() {
+    setKnowledgeBusy(true);
+    setKnowledgeError("");
+    try {
+      const value: unknown = await getJson<unknown>(
+        "/api/reasoning/knowledge/packs/sentinelx.automotive-diagnostics",
+      );
+      if (!isKnowledgePack(value)
+          || value.pack_id !== "sentinelx.automotive-diagnostics") {
+        throw new Error("Knowledge service returned an unsupported pack.");
+      }
+      setKnowledgePack(value);
+    } catch (e) {
+      setKnowledgeError(e instanceof Error ? e.message : "Unable to load offline knowledge.");
+    } finally {
+      setKnowledgeBusy(false);
     }
   }
 
@@ -776,12 +1093,85 @@ export default function App() {
     }
   }
 
-  async function importTopology(file: File) {
+  async function refreshSnapshotHistory(currentSnapshotId?: string) {
+    setSnapshotDiffError("");
+    try {
+      const history: unknown = await getJson<unknown>(
+        `/api/workspace/projects/${encodeURIComponent(projectId)}/snapshots`,
+      );
+      if (!Array.isArray(history) || !history.every(isStoredSnapshot)) {
+        throw new Error("Workspace snapshot history response is invalid.");
+      }
+      setSnapshotHistory(history);
+      if (currentSnapshotId) {
+        const previousSnapshots = history.filter((item) =>
+          item.project_id === projectId && item.id !== currentSnapshotId && item.status === "published");
+        setDiffBaseSnapshotId(previousSnapshots.at(-1)?.id ?? "");
+      } else if (!history.some((item) => item.id === diffBaseSnapshotId)) {
+        setDiffBaseSnapshotId("");
+      }
+    } catch (e) {
+      setSnapshotDiffError(e instanceof Error ? e.message : "Unable to load snapshot history.");
+    }
+  }
+
+  async function compareCurrentSnapshot() {
+    setSnapshotDiffBusy(true);
+    setSnapshotDiff(null);
+    setChangeImpact(null);
+    setSnapshotDiffError("");
+    try {
+      if (!snapshot || !diffBaseSnapshotId || diffBaseSnapshotId === snapshot.id) {
+        throw new Error("Choose an earlier project snapshot to compare.");
+      }
+      const base = snapshotHistory.find((item) =>
+        item.id === diffBaseSnapshotId && item.project_id === projectId && item.status === "published");
+      if (!base) throw new Error("The selected base snapshot is not in this project.");
+
+      const value: unknown = await postJson<unknown>(
+        `/api/workspace/projects/${encodeURIComponent(projectId)}/snapshot-diffs`,
+        { base_snapshot_id: base.id, current_snapshot_id: snapshot.id },
+      );
+      if (!isSnapshotDiff(value)
+          || value.project_id !== projectId
+          || value.base_snapshot_id !== base.id
+          || value.base_snapshot_digest !== base.canonical_digest
+          || value.current_snapshot_id !== snapshot.id
+          || value.current_snapshot_digest !== snapshot.canonical_digest) {
+        throw new Error("Snapshot comparison response does not match the selected snapshots.");
+      }
+      setSnapshotDiff(value);
+      const impact: unknown = await postJson<unknown>(
+        `/api/reasoning/projects/${encodeURIComponent(projectId)}/change-impact`,
+        { base_snapshot_id: base.id, current_snapshot_id: snapshot.id },
+      );
+      if (!isChangeImpact(impact)
+          || impact.project_id !== projectId
+          || impact.base_snapshot_id !== base.id
+          || impact.base_snapshot_digest !== base.canonical_digest
+          || impact.current_snapshot_id !== snapshot.id
+          || impact.current_snapshot_digest !== snapshot.canonical_digest) {
+        throw new Error("Reasoning impact response does not match the selected snapshots.");
+      }
+      setChangeImpact(impact);
+    } catch (e) {
+      setSnapshotDiffError(e instanceof Error ? e.message : "Unable to compare project snapshots.");
+    } finally {
+      setSnapshotDiffBusy(false);
+    }
+  }
+
+  async function importTopology(files: File[]) {
     setImportBusy(true);
+    setUploadProgress(0);
     setImportError("");
     setExportError("");
     setExtraction(null);
+    setSourceArtifacts([]);
     setSnapshot(null);
+    setSnapshotDiff(null);
+    setChangeImpact(null);
+    setSnapshotDiffError("");
     setRevisionProposal(null);
     setRevisionError("");
     setAssessment(null);
@@ -796,44 +1186,85 @@ export default function App() {
     setCsvError("");
     setHtmlReportError("");
     try {
-      if (file.size === 0 || file.size > 1_000_000) {
-        throw new Error("Choose a non-empty JSON artifact no larger than 1,000,000 bytes.");
+      if (files.length === 0 || files.length > 10) {
+        throw new Error("Choose between one and ten JSON artifacts.");
       }
-      if (!file.name.toLowerCase().endsWith(".json")
-          || (file.type && file.type !== "application/json")) {
-        throw new Error("Only application/json files with a .json filename are supported.");
+      const totalBytes = files.reduce((total, file) => total + file.size, 0);
+      if (totalBytes > 5_000_000) {
+        throw new Error("The combined JSON artifact size cannot exceed 5,000,000 bytes.");
+      }
+      const paths = new Set<string>();
+      for (const file of files) {
+        const pathKey = file.name.toLowerCase();
+        if (file.size === 0 || file.size > 1_000_000) {
+          throw new Error(`${file.name}: each artifact must be non-empty and no larger than 1,000,000 bytes.`);
+        }
+        if (!file.name.toLowerCase().endsWith(".json")
+            || (file.type && file.type !== "application/json")) {
+          throw new Error(`${file.name}: only application/json files with a .json filename are supported.`);
+        }
+        if (paths.has(pathKey)) {
+          throw new Error(`${file.name}: duplicate logical filenames are not allowed in one import.`);
+        }
+        paths.add(pathKey);
       }
 
-      const response = await fetch("/api/artifact/extractions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/octet-stream",
-          "X-Project-Id": projectId,
-          "X-Logical-Path": file.name,
-          "X-Artifact-Kind": "application/json",
-        },
-        body: file,
-      });
-      if (!response.ok) throw new Error(`Extraction request failed: ${response.status}`);
-      const extracted = await response.json() as ExtractionResult;
+      let completedBytes = 0;
+      const extractedArtifacts: ExtractionResult[] = [];
+      for (const file of files) {
+        const response = await uploadArtifact(file, projectId, (percentage) => {
+          setUploadProgress(Math.floor((completedBytes + (file.size * percentage / 100)) / totalBytes * 100));
+        });
+        if (!response.ok) throw new Error(`${file.name}: extraction request failed with HTTP ${response.status}.`);
+        const payload: unknown = await response.json();
+        if (!isExtractionResult(payload)
+            || payload.logical_path !== file.name
+            || payload.byte_size !== file.size
+            || payload.storage_key !== `projects/${projectId}/${payload.content_hash}`) {
+          throw new Error(`${file.name}: artifact extraction response does not match the uploaded file.`);
+        }
+        if (payload.status !== "completed") {
+          throw new Error(`${file.name}: ${payload.diagnostics.join(", ") || "artifact extraction failed."}`);
+        }
+        extractedArtifacts.push(payload);
+        completedBytes += file.size;
+      }
+      setUploadProgress(null);
+
+      extractedArtifacts.sort((left, right) => left.logical_path < right.logical_path ? -1 : 1);
+      const manifest: SourceArtifact[] = extractedArtifacts.map((artifact) => ({
+        logical_path: artifact.logical_path,
+        content_hash: `sha256:${artifact.content_hash}`,
+        byte_size: artifact.byte_size,
+      }));
+      const sourceArtifactHash = manifest.length === 1
+        ? manifest[0].content_hash
+        : await sha256(canonicalJson(manifest));
+      const facts = extractedArtifacts.flatMap((artifact) => artifact.facts.map((fact) => ({
+        ...fact,
+        locator: manifest.length === 1
+          ? fact.locator
+          : `${encodeURIComponent(artifact.logical_path)}::${fact.locator}`,
+      })));
+      const extracted = { ...extractedArtifacts[0], facts };
       setExtraction(extracted);
-      if (extracted.status !== "completed") {
-        setImportError(extracted.diagnostics.join(", ") || "Artifact extraction failed.");
-        return;
-      }
+      setSourceArtifacts(manifest);
 
-      await postJson(`/api/workspace/projects/${encodeURIComponent(projectId)}/artifacts`, {
-        logical_path: extracted.logical_path,
-        kind: "application/json",
-        content_hash: `sha256:${extracted.content_hash}`,
-        storage_key: extracted.storage_key,
-        byte_size: extracted.byte_size,
-      });
+      for (const artifact of extractedArtifacts) {
+        await postJson(`/api/workspace/projects/${encodeURIComponent(projectId)}/artifacts`, {
+          logical_path: artifact.logical_path,
+          kind: "application/json",
+          content_hash: `sha256:${artifact.content_hash}`,
+          storage_key: artifact.storage_key,
+          byte_size: artifact.byte_size,
+        });
+      }
       const published = await postJson<SnapshotResult>(
         `/api/workspace/projects/${encodeURIComponent(projectId)}/snapshots`,
         {
-          source_artifact_hash: `sha256:${extracted.content_hash}`,
-          facts: extracted.facts,
+          source_artifact_hash: sourceArtifactHash,
+          source_artifacts: manifest,
+          facts,
           coverage_flags: [],
         },
       );
@@ -842,10 +1273,13 @@ export default function App() {
         `/api/reasoning/projects/${encodeURIComponent(projectId)}/assessments`,
         { snapshot_id: published.id },
       ));
+      setSnapshotDiff(null);
+      await refreshSnapshotHistory(published.id);
     } catch (e) {
       setImportError(e instanceof Error ? e.message : "Unable to complete import and assessment.");
     } finally {
       setImportBusy(false);
+      setUploadProgress(null);
     }
   }
 
@@ -914,6 +1348,9 @@ export default function App() {
       if (!isImportedSnapshot(parsed)) {
         throw new Error("The selected file is not a supported Sentinel-X snapshot export.");
       }
+      if (!await sourceManifestMatches(parsed.payload)) {
+        throw new Error("The imported source artifact manifest does not match its digest.");
+      }
       if (await sha256(canonicalJson(parsed.payload)) !== parsed.canonical_digest) {
         throw new Error("The imported snapshot payload does not match its canonical digest.");
       }
@@ -951,6 +1388,9 @@ export default function App() {
       }
       if (!isSnapshotPayload(payload)) {
         throw new Error("The stored snapshot payload does not match the supported IR shape.");
+      }
+      if (!await sourceManifestMatches(payload)) {
+        throw new Error("The stored source artifact manifest does not match its digest.");
       }
       if (await sha256(stored.snapshot_payload) !== stored.canonical_digest) {
         throw new Error("The stored snapshot payload does not match its canonical digest.");
@@ -1014,6 +1454,7 @@ export default function App() {
             `- Risk state: ${markdownText(finding.risk_state)}`,
             `- Evidence: ${finding.evidence.map(markdownText).join(", ") || "none"}`,
             `- Missing evidence: ${finding.missing_evidence.map(markdownText).join(", ") || "none"}`,
+            `- Knowledge entries: ${finding.knowledge_entry_ids.map(markdownText).join(", ") || "none"}`,
             "",
           );
         }
@@ -1324,23 +1765,71 @@ export default function App() {
           </form>
           {projectError && <p className="error" role="alert">{projectError}</p>}
         </section>
+        <section className="import-panel" aria-label="Offline knowledge pack">
+          <h3>Offline knowledge</h3>
+          <p>Curated reference subset; it does not prove a threat or control state.</p>
+          <button onClick={() => { void loadKnowledgePack(); }} disabled={knowledgeBusy}>
+            {knowledgeBusy ? "Loading knowledge..." : "Load offline knowledge pack"}
+          </button>
+          {knowledgeError && <p className="error" role="alert">{knowledgeError}</p>}
+          {knowledgePack && <section aria-label="Knowledge pack details">
+            <h4>{knowledgePack.title}</h4>
+            <p>Version {knowledgePack.version}. {knowledgePack.coverage}</p>
+            <p>{knowledgePack.source_policy}</p>
+            <h5>Reference sources</h5>
+            <ul>{knowledgePack.sources.map((source) => (
+              <li key={source.source_id}>
+                <a href={source.uri} target="_blank" rel="noreferrer noopener">
+                  {source.taxonomy}: {source.title}
+                </a>
+                {" "}({source.revision}).{" "}
+                <a href={source.terms_uri} target="_blank" rel="noreferrer noopener">Terms</a>
+                {" "}{source.license_note}
+              </li>
+            ))}</ul>
+            <h5>Candidate mappings</h5>
+            <ul>{knowledgePack.entries.map((entry) => (
+              <li key={entry.entry_id}>
+                <strong>{entry.title}</strong>
+                <p>{entry.summary}</p>
+                <p>References: {entry.taxonomy_refs.join(", ")}.</p>
+                <p>Applied by deterministic rules: {entry.rule_ids.join(", ")}.</p>
+                <p>Mitigation reference: {entry.mitigation_refs.join(", ")}.</p>
+                <p>{entry.evidence_limit}</p>
+              </li>
+            ))}</ul>
+          </section>}
+        </section>
         <div className="banner">Simulation-only. No real ECU, CAN hardware or vehicle operations.</div>
         <section className="import-panel" aria-labelledby="import-title">
           <h3 id="import-title">Import topology JSON</h3>
-          <p>Upload a synthetic or authorized JSON topology (maximum 1 MB). Original bytes are stored in the local artifact store.</p>
+          <p>Upload one to ten synthetic or authorized JSON files (maximum 1 MB each, 5 MB combined). Original bytes are stored in the local artifact store.</p>
           <label htmlFor="artifact-upload">Engineering artifact</label>
           <input
             id="artifact-upload"
             type="file"
             accept=".json,application/json"
+            multiple
             disabled={importBusy || revisionBusy}
             onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
+              const files = Array.from(event.currentTarget.files ?? []);
               event.currentTarget.value = "";
-              if (file) void importTopology(file);
+              if (files.length) void importTopology(files);
             }}
           />
-          {importBusy && <p role="status">Extracting and publishing…</p>}
+          {importBusy && uploadProgress !== null && <div>
+            <label htmlFor="artifact-upload-progress">Artifact upload progress</label>
+            <progress
+              id="artifact-upload-progress"
+              aria-label="Artifact upload progress"
+              max={100}
+              value={uploadProgress}
+            />
+            <p>{uploadProgress}% uploaded</p>
+          </div>}
+          {importBusy && <p role="status">
+            {uploadProgress === null ? "Extracting and publishing…" : "Uploading artifacts…"}
+          </p>}
           {importError && <p className="error" role="alert">{importError}</p>}
           <h4>Validate exported canonical IR</h4>
           <p>Inspect a saved Sentinel-X snapshot without publishing or changing project data.</p>
@@ -1374,8 +1863,16 @@ export default function App() {
             </ul>
           </section>}
           {extraction && <>
-            <p>Artifact SHA-256: <code>{extraction.content_hash}</code> ({extraction.byte_size} bytes)</p>
-            <p>Extracted {extraction.facts.length} supported facts from <code>{extraction.logical_path}</code>.</p>
+            {sourceArtifacts.length === 1 && <p>
+              Artifact SHA-256: <code>{extraction.content_hash}</code> ({extraction.byte_size} bytes)
+            </p>}
+            <p>Extracted {extraction.facts.length} supported facts from {sourceArtifacts.length} source artifact(s).</p>
+            {sourceArtifacts.length > 1 && <ul aria-label="Imported source artifacts">
+              {sourceArtifacts.map((artifact) => <li key={artifact.logical_path}>
+                <code>{artifact.logical_path}</code> — {artifact.byte_size} bytes —
+                <code> {artifact.content_hash}</code>
+              </li>)}
+            </ul>}
             {snapshot && <>
               <section aria-label="Propose revised JSON artifact">
                 <h4>Propose revised JSON artifact</h4>
@@ -1383,6 +1880,7 @@ export default function App() {
                   Submit a revised file against this exact base digest. This creates a separate draft;
                   it does not change the active snapshot, approve or publish the revision, or run a build.
                 </p>
+                {sourceArtifacts.length === 1 ? <>
                 <label htmlFor="revision-upload">Revised JSON artifact</label>
                 <input
                   id="revision-upload"
@@ -1414,8 +1912,106 @@ export default function App() {
                     && <p>Change-path list capped; additional changes are omitted.</p>}
                   <p>This draft is not approved or published. Re-review, build validation, and simulator testing are required.</p>
                 </section>}
+                </> : <p>Revision drafts are available only for a single-artifact snapshot.</p>}
               </section>
               <p role="status">Snapshot published: <code>{snapshot.canonical_digest}</code></p>
+              <section aria-label="Snapshot change impact">
+                <h4>Snapshot change impact</h4>
+                <p>
+                  Compare project-scoped published fact sets. This does not select tests,
+                  invalidate approvals, or track stale assessments.
+                </p>
+                {snapshotHistory.filter((item) =>
+                  item.project_id === projectId && item.id !== snapshot.id && item.status === "published").length
+                  === 0 && <p>No earlier published snapshot is available for comparison.</p>}
+                {snapshotHistory.some((item) =>
+                  item.project_id === projectId && item.id !== snapshot.id && item.status === "published")
+                  && <>
+                    <label htmlFor="snapshot-diff-base">Compare against</label>
+                    <select
+                      id="snapshot-diff-base"
+                      value={diffBaseSnapshotId}
+                      disabled={snapshotDiffBusy}
+                      onChange={(event) => {
+                        setDiffBaseSnapshotId(event.target.value);
+                        setSnapshotDiff(null);
+                        setChangeImpact(null);
+                        setSnapshotDiffError("");
+                      }}
+                    >
+                      {snapshotHistory.filter((item) =>
+                        item.project_id === projectId && item.id !== snapshot.id && item.status === "published")
+                        .map((item) => (
+                          <option key={item.id} value={item.id}>
+                            {item.id} — {item.published_at}
+                          </option>
+                        ))}
+                    </select>
+                    <button
+                      onClick={() => { void compareCurrentSnapshot(); }}
+                      disabled={snapshotDiffBusy || !diffBaseSnapshotId}
+                    >
+                      {snapshotDiffBusy ? "Comparing snapshots…" : "Compare snapshots"}
+                    </button>
+                  </>}
+                {snapshotDiffError && <p className="error" role="alert">{snapshotDiffError}</p>}
+                {snapshotDiff && <section aria-label="Snapshot comparison result">
+                  <p role="status">
+                    Added facts: {snapshotDiff.added_count}; removed facts: {snapshotDiff.removed_count}.
+                  </p>
+                  <p>Assessment freshness: not tracked. Test selection: not computed.</p>
+                  <h5>Added facts</h5>
+                  {!snapshotDiff.added_facts.length && <p>None.</p>}
+                  <ul>{snapshotDiff.added_facts.map((fact, index) => (
+                    <li key={`added-${fact.locator}-${index}`}>
+                      <code>{fact.locator}</code> — {fact.predicate}: {fact.subject}
+                      {fact.object ? ` → ${fact.object}` : ""}
+                    </li>
+                  ))}</ul>
+                  <h5>Removed facts</h5>
+                  {!snapshotDiff.removed_facts.length && <p>None.</p>}
+                  <ul>{snapshotDiff.removed_facts.map((fact, index) => (
+                    <li key={`removed-${fact.locator}-${index}`}>
+                      <code>{fact.locator}</code> — {fact.predicate}: {fact.subject}
+                      {fact.object ? ` → ${fact.object}` : ""}
+                    </li>
+                  ))}</ul>
+                  {changeImpact && <section aria-label="Reasoning change impact">
+                    <h5>Before and after reasoning</h5>
+                    <p>Assessment freshness: {changeImpact.assessment_freshness_status.replaceAll("_", " ")}.</p>
+                    <p>Prior assessments marked stale: {changeImpact.stale_assessments.length}.</p>
+                    <ul>{changeImpact.stale_assessments.map((item) => (
+                      <li key={item.assessment_id}>
+                        <code>{item.assessment_id}</code> for <code>{item.snapshot_id}</code>;
+                        superseded by <code>{item.superseded_by_snapshot_id}</code>
+                      </li>
+                    ))}</ul>
+                    <h6>Paths before</h6>
+                    <ul>{changeImpact.before_paths.map((path) =>
+                      <li key={path.id}>{path.id} — {path.status}</li>)}</ul>
+                    {!changeImpact.before_paths.length && <p>None.</p>}
+                    <h6>Paths after</h6>
+                    <ul>{changeImpact.after_paths.map((path) =>
+                      <li key={path.id}>{path.id} — {path.status}</li>)}</ul>
+                    {!changeImpact.after_paths.length && <p>None.</p>}
+                    <h6>Findings before</h6>
+                    <ul>{changeImpact.before_findings.map((finding) =>
+                      <li key={finding.id}>{finding.id} — {finding.target}</li>)}</ul>
+                    {!changeImpact.before_findings.length && <p>None.</p>}
+                    <h6>Findings after</h6>
+                    <ul>{changeImpact.after_findings.map((finding) =>
+                      <li key={finding.id}>{finding.id} — {finding.target}</li>)}</ul>
+                    {!changeImpact.after_findings.length && <p>None.</p>}
+                    <h5>Fallback test plan</h5>
+                    <p>Status: planned, not run. Full fallback suite required.</p>
+                    <p>{changeImpact.test_plan.selection_reason}</p>
+                    <ul>{changeImpact.test_plan.selected_case_ids.map((id) =>
+                      <li key={id}>{id}</li>)}</ul>
+                    {!changeImpact.test_plan.selected_case_ids.length && <p>No cases selected.</p>}
+                    <p>No tests were executed by this comparison.</p>
+                  </section>}
+                </section>}
+              </section>
               <button onClick={exportCanonicalSnapshot} disabled={exportBusy}>
                 {exportBusy ? "Preparing canonical IR..." : "Export canonical IR"}
               </button>
@@ -1461,6 +2057,7 @@ export default function App() {
                   <p>{finding.classification} — {finding.disposition}; risk {finding.risk_state}</p>
                   <p>Evidence: {finding.evidence.join(", ") || "none"}</p>
                   <p>Missing evidence: {finding.missing_evidence.join(", ") || "none"}</p>
+                  <p>Knowledge entries: {finding.knowledge_entry_ids.join(", ") || "none"}</p>
                   <button
                     onClick={() => previewAuthorizationMitigation(finding)}
                     disabled={whatIfBusy}

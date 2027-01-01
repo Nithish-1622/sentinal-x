@@ -75,8 +75,33 @@ paths:
       operationId: validationHealth
       responses:
         "200": { description: Service and synthetic execution profile status }
+  /health/ready:
+    get:
+      operationId: validationReadiness
+      description: Returns ready only while the persistent validation ledger is available for appends.
+      responses:
+        "200":
+          description: The validation store is available
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Readiness" }
+        "503":
+          description: The validation store is unavailable
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Readiness" }
 components:
   schemas:
+    Readiness:
+      type: object
+      required: [status, checks]
+      properties:
+        status: { type: string, enum: [ready, not_ready] }
+        checks:
+          type: object
+          required: [validation_store]
+          properties:
+            validation_store: { type: string, enum: [available, unavailable] }
     TestRun:
       type: object
       required:

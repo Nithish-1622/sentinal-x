@@ -29,8 +29,8 @@ sentinel-x/
 │   ├── 03-ENGINEERING-DESIGN.md
 │   └── 04-DIRECTORY-TREE.md
 ├── reference-sources/
-│   ├── WHAT IS SENTINEL.docx
-│   ├── SentinelX Explained From Zero.docx
+│   ├── WHAT IS SENTINEL.md
+│   ├── SentinelX Explained From Zero.md
 │   ├── SentinelX_Complete_Chat.md
 │   └── SentinelX_Final_Project_Proposal.md
 ├── contracts/

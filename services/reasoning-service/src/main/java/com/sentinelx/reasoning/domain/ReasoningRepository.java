@@ -3,6 +3,7 @@ package com.sentinelx.reasoning.domain;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -73,6 +74,59 @@ public class ReasoningRepository {
                 .stream().findFirst();
     }
 
+    @Transactional
+    public void recordSnapshotChange(
+            String projectId,
+            String baseSnapshotId,
+            String baseSnapshotDigest,
+            String currentSnapshotId,
+            String currentSnapshotDigest,
+            int addedFactCount,
+            int removedFactCount) {
+        jdbc.update("""
+                INSERT INTO snapshot_change_events (
+                    id, project_id, base_snapshot_id, base_snapshot_digest,
+                    current_snapshot_id, current_snapshot_digest,
+                    added_fact_count, removed_fact_count, detected_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                UUID.randomUUID().toString(), projectId, baseSnapshotId, baseSnapshotDigest,
+                currentSnapshotId, currentSnapshotDigest, addedFactCount, removedFactCount,
+                Instant.now().toString());
+    }
+
+    public List<AssessmentFreshness> assessmentFreshness(String projectId) {
+        return jdbc.query("""
+                SELECT a.id AS assessment_id, a.snapshot_id, a.snapshot_digest,
+                       latest_change.current_snapshot_id, latest_change.current_snapshot_digest,
+                       latest_change.detected_at
+                FROM assessments a
+                LEFT JOIN snapshot_change_events latest_change
+                  ON latest_change.id = (
+                      SELECT candidate.id
+                      FROM snapshot_change_events candidate
+                      WHERE candidate.project_id = a.project_id
+                        AND candidate.base_snapshot_id = a.snapshot_id
+                      ORDER BY candidate.detected_at DESC, candidate.id DESC
+                      FETCH FIRST 1 ROW ONLY
+                  )
+                WHERE a.project_id = ?
+                ORDER BY a.created_at, a.id
+                """,
+                (row, index) -> {
+                    String changedTo = row.getString("current_snapshot_id");
+                    return new AssessmentFreshness(
+                            row.getString("assessment_id"),
+                            row.getString("snapshot_id"),
+                            row.getString("snapshot_digest"),
+                            changedTo == null ? "current" : "stale",
+                            changedTo,
+                            row.getString("current_snapshot_digest"),
+                            row.getString("detected_at"));
+                },
+                projectId);
+    }
+
     public List<JsonNode> findings(String projectId) {
         return payloads("reasoning_findings", projectId);
     }
@@ -115,4 +169,13 @@ public class ReasoningRepository {
             throw new IllegalStateException("Unable to read stored reasoning evidence", exception);
         }
     }
+
+    public record AssessmentFreshness(
+            String assessmentId,
+            String snapshotId,
+            String snapshotDigest,
+            String status,
+            String supersededBySnapshotId,
+            String supersededBySnapshotDigest,
+            String detectedAt) { }
 }

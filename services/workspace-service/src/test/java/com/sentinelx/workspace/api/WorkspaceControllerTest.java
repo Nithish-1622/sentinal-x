@@ -120,6 +120,82 @@ class WorkspaceControllerTest {
         assertEquals(first, second);
     }
 
+    @Test
+    void computesSnapshotFactAdditionsAndRemovalsWithoutClaimingTestSelection() {
+        withController((controller, database) -> {
+            String projectId = controller.createProject(Map.of("name", "Snapshot diff"))
+                    .get("id").toString();
+            var base = controller.publishSnapshot(projectId, Map.of(
+                    "facts", List.of(
+                            Map.of("predicate", "component_present", "subject", "TCU"),
+                            Map.of("predicate", "communicates_with", "subject", "TCU", "object", "Gateway")),
+                    "coverage_flags", List.of()));
+            var current = controller.publishSnapshot(projectId, Map.of(
+                    "facts", List.of(
+                            Map.of("subject", "TCU", "predicate", "component_present"),
+                            Map.of("predicate", "trust_zone", "subject", "TCU", "object", "external")),
+                    "coverage_flags", List.of()));
+
+            var diff = controller.snapshotDiff(projectId, Map.of(
+                    "base_snapshot_id", base.get("id"),
+                    "current_snapshot_id", current.get("id")));
+
+            assertEquals(1, diff.get("added_count"));
+            assertEquals(1, diff.get("removed_count"));
+            assertEquals("not_computed", diff.get("test_selection_status"));
+            assertEquals("not_tracked", diff.get("stale_assessment_status"));
+            assertEquals(current.get("canonical_digest"), diff.get("current_snapshot_digest"));
+            assertEquals("trust_zone", ((Map<?, ?>)((List<?>) diff.get("added_facts")).getFirst())
+                    .get("predicate"));
+            assertEquals("communicates_with", ((Map<?, ?>)((List<?>) diff.get("removed_facts")).getFirst())
+                    .get("predicate"));
+        });
+    }
+
+    @Test
+    void snapshotDiffRequiresDistinctSnapshotsFromTheRequestedProject() {
+        withController((controller, database) -> {
+            String projectId = controller.createProject(Map.of("name", "Snapshot diff scope"))
+                    .get("id").toString();
+            String otherProjectId = controller.createProject(Map.of("name", "Other project"))
+                    .get("id").toString();
+            var base = controller.publishSnapshot(projectId, Map.of("facts", List.of()));
+            var other = controller.publishSnapshot(otherProjectId, Map.of("facts", List.of()));
+
+            var identical = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                    () -> controller.snapshotDiff(projectId, Map.of(
+                            "base_snapshot_id", base.get("id"),
+                            "current_snapshot_id", base.get("id"))));
+            assertEquals(org.springframework.http.HttpStatus.BAD_REQUEST, identical.getStatusCode());
+
+            var crossProject = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                    () -> controller.snapshotDiff(projectId, Map.of(
+                            "base_snapshot_id", base.get("id"),
+                            "current_snapshot_id", other.get("id"))));
+            assertEquals(org.springframework.http.HttpStatus.NOT_FOUND, crossProject.getStatusCode());
+        });
+    }
+
+    @Test
+    void rejectsSnapshotDiffWhenStoredSnapshotPayloadDigestDoesNotMatch() {
+        withController((controller, database) -> {
+            String projectId = controller.createProject(Map.of("name", "Snapshot digest check"))
+                    .get("id").toString();
+            var base = controller.publishSnapshot(projectId, Map.of("facts", List.of()));
+            var current = controller.publishSnapshot(projectId, Map.of(
+                    "facts", List.of(Map.of("predicate", "component_present", "subject", "TCU"))));
+            new JdbcTemplate(database).update(
+                    "UPDATE snapshots SET snapshot_payload = ? WHERE id = ?",
+                    "{\"facts\":[]}", current.get("id"));
+
+            var error = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                    () -> controller.snapshotDiff(projectId, Map.of(
+                            "base_snapshot_id", base.get("id"),
+                            "current_snapshot_id", current.get("id"))));
+            assertEquals(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY, error.getStatusCode());
+        });
+    }
+
     private static void withController(ControllerTest test) {
         EmbeddedDatabase database = new EmbeddedDatabaseBuilder()
                 .setType(EmbeddedDatabaseType.H2)

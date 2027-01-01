@@ -64,6 +64,17 @@ text; open it in a browser to print or save as PDF.
 The assessment overview summarizes actual finding/risk-state counts, path
 statuses, pending-review obligations and coverage flags; cross-snapshot
 freshness is explicitly not tracked.
+The workspace API can compare two published snapshots in the same project and
+return digest-verified added/removed fact sets. The reasoning service re-analyzes
+both snapshots; when their canonical digests differ it appends a change event
+and reports assessments on the base snapshot as stale without modifying their
+immutable results, including when non-fact payload changes have unknown impact.
+The UI displays the stale assessment IDs.
+For the same comparison, the reasoning API also re-analyzes both snapshots and
+returns the before/after paths and findings plus a conservative full synthetic
+oracle test plan. The UI labels this plan "planned, not run"; no tests are
+executed or approved, and reverse dependency coverage, selective test
+justification and approval invalidation are unavailable.
 Candidate paths also produce pending-review dual-oracle obligations; no
 reviewer identity or approval is inferred by the demo.
 The mitigation preview can temporarily assume authorization is satisfied for
@@ -85,6 +96,12 @@ history in the UI. Reviewer approval is explicitly marked unverified in this
 local demo.
 Only the documented JSON topology subset is extracted; other import formats
 remain unsupported.
+The reasoning service exposes one versioned offline diagnostic-access
+knowledge subset. It links STRIDE, EMB3D, CWE, and CAPEC identifiers to an
+author-written candidate mapping, with source revisions, terms links,
+applicability, mitigation guidance, and evidence limits. The UI labels its
+coverage as narrow. It does not import organization packs, resolve conflicts,
+or claim complete taxonomy coverage; external descriptions are not bundled.
 The bundled synthetic topology contains seven ECUs and is checked against its
 manifest. Independent 15–25 weakness/control labels and comparative research
 results are not yet available; the research evaluation remains blocked.

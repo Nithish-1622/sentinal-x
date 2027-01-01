@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.BDDMockito.given;
 
 import com.sentinelx.reasoning.ReasoningApplication;
+import com.sentinelx.reasoning.api.KnowledgeController;
 import com.sentinelx.reasoning.domain.AssuranceAssessmentService.AuthorizationOverride;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,12 +36,17 @@ class ReasoningPersistenceTest {
     @Autowired
     private ReasoningRepository repository;
     @Autowired
+    private KnowledgeCatalog knowledgeCatalog;
+    @Autowired
+    private KnowledgeController knowledgeController;
+    @Autowired
     private JdbcTemplate jdbc;
     @MockitoBean
     private SnapshotProvider snapshotProvider;
 
     @BeforeEach
     void clearPersistedResults() {
+        jdbc.update("DELETE FROM snapshot_change_events");
         jdbc.update("DELETE FROM reasoning_findings");
         jdbc.update("DELETE FROM reasoning_obligations");
         jdbc.update("DELETE FROM attack_paths");
@@ -65,6 +71,8 @@ class ReasoningPersistenceTest {
         assertEquals(2, repository.findings("project-1").size());
         assertEquals(2, repository.paths("project-1").size());
         assertEquals("snapshot-1", result.snapshotId());
+        assertEquals(List.of("SX-KNOWLEDGE-DIAG-AUTH-001"),
+                result.findings().getFirst().knowledgeEntryIds());
         var evidence = repository.paths("project-1").getFirst().path("evidence");
         assertEquals(5, evidence.size());
         assertEquals("$.connections[0]", evidence.get(4).asText());
@@ -80,6 +88,27 @@ class ReasoningPersistenceTest {
 
         assertEquals(502, exception.getStatusCode().value());
         assertTrue(repository.assessments("project-1").isEmpty());
+    }
+
+    @Test
+    void offlineKnowledgePackIsVersionedAttributedAndExplicitAboutCoverage() {
+        var pack = knowledgeCatalog.pack("sentinelx.automotive-diagnostics");
+
+        assertEquals("1.0.0", pack.version());
+        assertEquals(List.of(pack), knowledgeController.packs());
+        assertEquals(pack, knowledgeController.pack(pack.packId()));
+        var unknownPack = assertThrows(ResponseStatusException.class,
+                () -> knowledgeController.pack("missing"));
+        assertEquals(404, unknownPack.getStatusCode().value());
+        assertTrue(pack.coverage().contains("not a complete taxonomy"));
+        assertTrue(pack.sources().stream().allMatch(source ->
+                source.uri().startsWith("https://") && source.termsUri().startsWith("https://")
+                        && !source.licenseNote().isBlank()));
+        assertTrue(pack.entries().stream().anyMatch(entry ->
+                entry.ruleIds().contains("AUTO-DIAG-001")
+                        && entry.taxonomyRefs().contains("EMB3D-PID-4111")
+                        && entry.taxonomyRefs().contains("CWE-306")
+                        && entry.mitigationRefs().contains("EMB3D-MID-018")));
     }
 
     @Test
@@ -115,6 +144,89 @@ class ReasoningPersistenceTest {
 
         assertEquals(422, exception.getStatusCode().value());
         assertTrue(repository.assessments("project-1").isEmpty());
+    }
+
+    @Test
+    void changeImpactComparesFactsAndUsesUnexecutedFullFallbackWhenDependenciesAreUnknown() {
+        String currentPayload = """
+                {"facts":[
+                  {"predicate":"component_present","subject":"TCU","object":"ecu","locator":"$.components[0]","evidence_level":"E3","assertion_kind":"static"},
+                  {"predicate":"component_present","subject":"DiagnosticECU","object":"ecu","locator":"$.components[1]","evidence_level":"E3","assertion_kind":"static"},
+                  {"predicate":"trust_zone","subject":"TCU","object":"external_connected","locator":"$.components[0].trust_zone","evidence_level":"E3","assertion_kind":"static"},
+                  {"predicate":"trust_zone","subject":"DiagnosticECU","object":"diagnostic","locator":"$.components[1].trust_zone","evidence_level":"E3","assertion_kind":"static"}
+                ]}
+                """;
+        given(snapshotProvider.fetch("project-1", "snapshot-base"))
+                .willReturn(new WorkspaceSnapshot(
+                        "snapshot-base", "project-1", digest(SNAPSHOT_PAYLOAD), SNAPSHOT_PAYLOAD));
+        given(snapshotProvider.fetch("project-1", "snapshot-current"))
+                .willReturn(new WorkspaceSnapshot(
+                        "snapshot-current", "project-1", digest(currentPayload), currentPayload));
+
+        var priorAssessment = assessmentService.assess("project-1", "snapshot-base");
+        var result = assessmentService.changeImpact("project-1", "snapshot-base", "snapshot-current");
+
+        assertEquals(1, result.removedFacts().size());
+        assertEquals("communicates_with", result.removedFacts().getFirst().predicate());
+        assertTrue(result.addedFacts().isEmpty());
+        assertEquals(1, result.beforePaths().size());
+        assertTrue(result.afterPaths().isEmpty());
+        assertEquals(1, result.beforeFindings().size());
+        assertTrue(result.afterFindings().isEmpty());
+        assertEquals("stale", result.assessmentFreshnessStatus());
+        assertEquals(List.of(priorAssessment.id()),
+                result.staleAssessments().stream().map(ReasoningRepository.AssessmentFreshness::assessmentId).toList());
+        var freshness = repository.assessmentFreshness("project-1").getFirst();
+        assertEquals("stale", freshness.status());
+        assertEquals("snapshot-current", freshness.supersededBySnapshotId());
+        assertEquals("current", repository.assessment("project-1", priorAssessment.id())
+                .orElseThrow().findings().getFirst().freshness());
+        assertEquals("planned_not_run", result.testPlan().status());
+        assertTrue(result.testPlan().fullFallbackRequired());
+        assertEquals(List.of(
+                "unauthorized_protected_operation",
+                "authorized_protected_operation"), result.testPlan().selectedCaseIds());
+        assertTrue(result.testPlan().skippedCaseIds().isEmpty());
+        assertEquals(1, repository.assessments("project-1").size());
+        assertEquals(1, repository.findings("project-1").size());
+    }
+
+    @Test
+    void unchangedSemanticFactsDoNotMarkAssessmentsStale() {
+        given(snapshotProvider.fetch("project-1", "snapshot-base"))
+                .willReturn(new WorkspaceSnapshot(
+                        "snapshot-base", "project-1", digest(SNAPSHOT_PAYLOAD), SNAPSHOT_PAYLOAD));
+        given(snapshotProvider.fetch("project-1", "snapshot-current"))
+                .willReturn(new WorkspaceSnapshot(
+                        "snapshot-current", "project-1", digest(SNAPSHOT_PAYLOAD), SNAPSHOT_PAYLOAD));
+        var priorAssessment = assessmentService.assess("project-1", "snapshot-base");
+
+        var result = assessmentService.changeImpact("project-1", "snapshot-base", "snapshot-current");
+
+        assertEquals("unchanged", result.assessmentFreshnessStatus());
+        assertTrue(result.staleAssessments().isEmpty());
+        assertEquals("current", repository.assessmentFreshness("project-1").getFirst().status());
+        assertEquals(0, jdbc.queryForObject("SELECT COUNT(*) FROM snapshot_change_events", Integer.class));
+        assertEquals(priorAssessment.id(), repository.assessmentFreshness("project-1").getFirst().assessmentId());
+    }
+
+    @Test
+    void digestOnlySnapshotChangeConservativelyMarksPriorAssessmentStale() {
+        String metadataOnlyPayload = SNAPSHOT_PAYLOAD.replace("\"facts\":", "\"metadata\":{\"revision\":2},\"facts\":");
+        given(snapshotProvider.fetch("project-1", "snapshot-base"))
+                .willReturn(new WorkspaceSnapshot(
+                        "snapshot-base", "project-1", digest(SNAPSHOT_PAYLOAD), SNAPSHOT_PAYLOAD));
+        given(snapshotProvider.fetch("project-1", "snapshot-current"))
+                .willReturn(new WorkspaceSnapshot(
+                        "snapshot-current", "project-1", digest(metadataOnlyPayload), metadataOnlyPayload));
+        var priorAssessment = assessmentService.assess("project-1", "snapshot-base");
+
+        var result = assessmentService.changeImpact("project-1", "snapshot-base", "snapshot-current");
+
+        assertTrue(result.addedFacts().isEmpty());
+        assertTrue(result.removedFacts().isEmpty());
+        assertEquals("stale", result.assessmentFreshnessStatus());
+        assertEquals(priorAssessment.id(), result.staleAssessments().getFirst().assessmentId());
     }
 
     private static String digest(String payload) {
