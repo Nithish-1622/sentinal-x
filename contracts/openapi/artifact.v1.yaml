@@ -1,0 +1,61 @@
+openapi: 3.1.0
+info:
+  title: Sentinel-X Artifact API
+  version: 1.0.0
+paths:
+  /api/v1/extractions:
+    post:
+      operationId: uploadAndExtractArtifact
+      description: Stores original bytes under a project-scoped content digest and extracts supported JSON topology facts.
+      parameters:
+        - name: X-Project-Id
+          in: header
+          required: true
+          schema: { type: string, maxLength: 64, pattern: "^[A-Za-z0-9-]+$" }
+        - name: X-Logical-Path
+          in: header
+          required: true
+          schema: { type: string, maxLength: 255 }
+        - name: X-Artifact-Kind
+          in: header
+          required: true
+          schema: { type: string, enum: [application/json] }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary, maxLength: 1000000 }
+      responses:
+        "200":
+          description: Artifact stored and extraction completed or returned diagnostics.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, status, logical_path, content_hash, storage_key, byte_size, diagnostics, facts]
+                properties:
+                  id: { type: string, format: uuid }
+                  status: { type: string, enum: [completed, failed] }
+                  logical_path: { type: string }
+                  content_hash: { type: string, pattern: "^[a-f0-9]{64}$" }
+                  storage_key: { type: string }
+                  byte_size: { type: integer, minimum: 0, maximum: 1000000 }
+                  diagnostics: { type: array, items: { type: string } }
+                  facts:
+                    type: array
+                    items:
+                      type: object
+                      required: [predicate, subject, locator, evidence_level, assertion_kind]
+                      properties:
+                        predicate: { type: string }
+                        subject: { type: string }
+                        object: { type: [string, "null"] }
+                        locator: { type: string }
+                        evidence_level: { type: string, enum: [E1, E3] }
+                        assertion_kind: { type: string, enum: [declared, static] }
+                        declared_value: { type: [string, "null"] }
+                        truth_state: { type: [string, "null"], enum: [SATISFIED, UNSATISFIED, UNKNOWN, null] }
+        "400": { description: Invalid project or filename metadata }
+        "413": { description: Artifact exceeds the byte limit }
+        "415": { description: Unsupported artifact kind }
+        "500": { description: Original artifact could not be persisted }

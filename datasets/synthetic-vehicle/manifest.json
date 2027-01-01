@@ -1,10 +1,11 @@
 {
   "name": "Sentinel-X synthetic vehicle",
-  "ecu_count": 6,
-  "seeded_weakness_count": 20,
-  "control_case_count": 8,
+  "ecu_count": 7,
+  "seeded_weakness_count": null,
+  "control_case_count": null,
   "transport": "logical-v1",
   "real_vehicle": false,
   "ground_truth_labels": "independent-review-required",
-  "variants": ["missing_authorization", "block_all", "corrected", "route_regression", "route_fixed"]
+  "evaluation_status": "blocked_independent_labels_required",
+  "variants": ["missing_authorization", "block_all", "corrected"]
 }

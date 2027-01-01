@@ -2,25 +2,36 @@
 
 | Gate | Status | Command | Result |
 |---|---|---|---|
-| G1 Reproducible build | IN_PROGRESS | `mvn test`, `cargo build`, `npm build`, `uv sync` | Java compile passed; Rust build passed; frontend build passed; Docker blocked by unavailable Linux engine |
-| G2 Contracts | IN_PROGRESS | Per-language CI commands | Java 8, Rust 10, Python 2, frontend 1 tests passed locally (21 total) |
-| G3 Evidence | IN_PROGRESS | reasoning demo endpoint | UNKNOWN evidence state retained and exposed |
+| G1 Reproducible build | IN_PROGRESS | Java package, locked Rust release build, frontend production build | Java and Rust package builds passed; frontend production build passed; Docker image builds and PostgreSQL runtime remain blocked by unavailable Linux engine |
+| G2 Contracts | IN_PROGRESS | `powershell -NoProfile -File scripts/test.ps1` | Previous baseline passed 52 tests before the approval-gate change. Post-change workspace controller tests pass (7), frontend tests pass (6), and frontend build passes; full regression count is unverified because the constrained JVM ran out of metaspace while entering reasoning-service tests. |
+| G3 Evidence | IN_PROGRESS | `mvn -f services/reasoning-service/pom.xml test` | Assessment input is fetched from the workspace snapshot API, digest checked, provenance locators retained, and results persisted; no authorization assumption is promoted to implementation evidence |
 | G4 Ingestion | IN_PROGRESS | `cargo test --workspace --locked` | JSON hash, malformed input and topology fact tests |
-| G5 Reasoning | NOT_STARTED | | |
-| G6 Validation | IN_PROGRESS | `cargo test --workspace --locked` | SHA-256 binding, missing approval, corrected/block-all/missing-authorization variants |
+| G5 Reasoning | IN_PROGRESS | `mvn -f services/reasoning-service/pom.xml test` | 12 reasoning tests cover three-valued logic, static-vs-declared facts, bounded routes, pending-review obligation persistence and H2 storage; live cross-service/PostgreSQL test remains blocked by Docker |
+| G6 Validation | IN_PROGRESS | `cargo test --workspace --locked` | Allowlisted fixtures, project-scoped handler/list/get behavior, malformed-input errors, append/reopen idempotency and partial-tail recovery; approval reference deliberately reported `not_verified` |
 | G7 Mitigation | NOT_STARTED | | |
 | G8 Change impact | NOT_STARTED | | |
 | G9 Distribution | NOT_STARTED | | |
-| G10 UI | NOT_STARTED | | |
-| G11 Research | NOT_STARTED | | |
+| G10 UI | IN_PROGRESS | `Push-Location frontend; npm test; npm run build` | Component tests cover project workflows, upload/assessment, snapshot import/export, assessment report export, graph evidence selection and persisted run history; browser E2E and full accessibility verification remain incomplete |
+| G11 Research | IN_PROGRESS | `cargo test --workspace --locked` | Synthetic topology and manifest consistency is tested; independent weakness/control ground truth and comparative evaluation remain blocked |
 | G12 Security | NOT_STARTED | | |
 
-## CI failure follow-up
+## Previous CI failure follow-up
 
 - PR #1 Python job failed during collection with `ModuleNotFoundError: No module named 'sentinelx_ai'`.
 - Root cause: pytest was invoked from `services/ai-service` without the source-layout import path.
 - Fix: configure pytest `pythonpath = ["src"]` in the project configuration.
-- Local reproduction of CI commands: `uv sync --locked` followed by `uv run pytest -q` — 2 passed.
-- All CI language job commands completed locally: Java 8, Rust 10, Python 2, frontend 1 tests; frontend production build passed.
-- Workspace JDBC persistence tests: `mvn -f services/workspace-service/pom.xml test` — 5 passed; Java reactor: `mvn -f services/java/pom.xml test` — 8 passed.
-- Compose syntax validation: `docker compose config -q` — passed; container startup and PostgreSQL integration remain unverified because Docker is unavailable.
+- Local reproduction of the then-current CI commands: `uv sync --locked` followed by `uv run pytest -q` — 2 passed.
+
+## Current local checks
+
+- Before the approval-gate change, `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/test.ps1` — 52 tests passed: Java 21, Rust 23, frontend 6, Python 2; no failures or skips.
+- Post-change `mvn -f services/java/pom.xml -pl :workspace-service -Dtest=WorkspaceControllerTest -DforkCount=0 test` — 7 passed, 0 failures/errors/skips.
+- Post-change full Java suite with `-DforkCount=0` — workspace-service completed; reasoning-service could not finish because the constrained JVM raised `OutOfMemoryError: Metaspace`. No assertion failure was reported; combined regression status remains unverified pending available memory.
+- Post-change frontend `npm test` — 6 passed, including snapshot import/export, digest-tampering rejection, architecture evidence selection and assessment report export.
+- Post-change frontend `npm run build` — TypeScript check and Vite production build passed.
+- GitHub Actions run #27 passed for commit `775150f` (canonical snapshot import), and run #28 passed for commit `0126444` (architecture visualizer).
+- GitHub Actions run #29 passed for commit `b38b0af` (7-ECU dataset and consistency test), and run #30 passed for commit `83a9187` (Markdown assessment report).
+- `cargo fmt --check` — passed; `cargo test --workspace --locked` — 24 passed (artifact 10, simulator 5, validation 9).
+- `mvn -f services/java/pom.xml package -DskipTests` — both Java service jars packaged.
+- `cargo build --release --locked -p artifact-service -p validation-service` — passed; changed Rust package formatting check passed.
+- `docker compose config -q` — passed. Container startup, Docker image builds, PostgreSQL integration and actual workspace-to-reasoning HTTP flow remain unverified because the Docker Linux engine is unavailable.

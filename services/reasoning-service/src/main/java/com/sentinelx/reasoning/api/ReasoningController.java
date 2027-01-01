@@ -1,100 +1,77 @@
 package com.sentinelx.reasoning.api;
 
-import java.time.Instant;
+import com.sentinelx.reasoning.domain.AssuranceAssessmentService;
+import com.sentinelx.reasoning.domain.DeterministicAssuranceEngine;
+import com.sentinelx.reasoning.domain.ReasoningRepository;
+import tools.jackson.databind.JsonNode;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
 import java.util.List;
 import java.util.Map;
-import java.util.HashMap;
-import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-
+import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/v1")
 public class ReasoningController {
-    private final Map<String, Map<String, Object>> assessments = new ConcurrentHashMap<>();
-    private final Map<String, Map<String, Object>> findings = new ConcurrentHashMap<>();
-    private final Map<String, Map<String, Object>> obligations = new ConcurrentHashMap<>();
+    private final AssuranceAssessmentService assessmentService;
+    private final ReasoningRepository repository;
+
+    public ReasoningController(AssuranceAssessmentService assessmentService, ReasoningRepository repository) {
+        this.assessmentService = assessmentService;
+        this.repository = repository;
+    }
 
     @GetMapping("/projects/{projectId}/findings")
-    public List<Map<String, Object>> findings(@PathVariable String projectId) {
-        var demo = new HashMap<String, Object>();
-        demo.put("id", "F-0001");
-        demo.put("project_id", projectId);
-        demo.put("snapshot_id", "SNAP-DEMO");
-        demo.put("classification", "potential_threat");
-        demo.put("disposition", "under_investigation");
-        demo.put("freshness", "current");
-        demo.put("title", "Potential unauthorized diagnostic access");
-        demo.put("evidence", List.of("EV-REQ-001", "EV-ARXML-001"));
-        demo.put("missing_evidence", List.of("authorization_enforced implementation evidence"));
-        demo.put("rule_ids", List.of("AUTO-DIAG-001"));
-        demo.put("confidence", "medium");
-        return List.of(demo);
+    public List<JsonNode> findings(@PathVariable String projectId) {
+        return repository.findings(projectId);
+    }
+
+    @GetMapping("/projects/{projectId}/assessments")
+    public List<DeterministicAssuranceEngine.Result> assessments(@PathVariable String projectId) {
+        return repository.assessments(projectId);
+    }
+
+    @GetMapping("/projects/{projectId}/assessments/{assessmentId}")
+    public DeterministicAssuranceEngine.Result assessment(
+            @PathVariable String projectId, @PathVariable String assessmentId) {
+        return repository.assessment(projectId, assessmentId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown assessment"));
     }
 
     @PostMapping("/projects/{projectId}/assessments")
-    public Map<String, Object> assess(@PathVariable String projectId,
-                                      @RequestBody Map<String, Object> body) {
-        String id = UUID.randomUUID().toString();
-        Map<String, Object> assessment = Map.of(
-                "id", id,
-                "project_id", projectId,
-                "snapshot_id", body.getOrDefault("snapshot_id", "SNAP-DEMO").toString(),
-                "status", "completed",
-                "authorization_enforced", "UNKNOWN",
-                "route_state", "SATISFIED",
-                "finding_id", "F-0001",
-                "derivation", List.of("external_entry_point(TCU)", "route(TCU,Gateway,DiagnosticECU)",
-                        "authorization_enforced(...)=UNKNOWN"),
-                "completed_at", Instant.now().toString());
-        assessments.put(id, assessment);
-        return assessment;
+    public DeterministicAssuranceEngine.Result assess(
+            @PathVariable String projectId, @Valid @RequestBody AssessmentRequest request) {
+        return assessmentService.assess(projectId, request.snapshotId());
     }
 
     @GetMapping("/projects/{projectId}/paths")
-    public List<Map<String, Object>> paths(@PathVariable String projectId) {
-        return List.of(Map.of(
-                "id", "AP-001",
-                "project_id", projectId,
-                "goal", "Unauthorized diagnostic access",
-                "status", "conditional",
-                "truncated", false,
-                "nodes", List.of("TCU", "Gateway", "DiagnosticECU"),
-                "prerequisites", List.of(
-                        Map.of("predicate", "route_reachable", "state", "SATISFIED"),
-                        Map.of("predicate", "authorization_enforced", "state", "UNKNOWN"))));
+    public List<JsonNode> paths(@PathVariable String projectId) {
+        return repository.paths(projectId);
     }
 
     @GetMapping("/projects/{projectId}/obligations")
-    public List<Map<String, Object>> obligations(@PathVariable String projectId) {
-        return List.of(Map.of(
-                "id", "OB-UDS-001",
-                "finding_id", "F-0001",
-                "intended_property", "Protected diagnostic operations are rejected before authorization",
-                "adversarial_oracle", "unauthorized request rejected",
-                "benign_oracle", "authorized request succeeds",
-                "status", "pending_review"));
+    public List<JsonNode> obligations(@PathVariable String projectId) {
+        return repository.obligations(projectId);
     }
 
     @PostMapping("/projects/{projectId}/what-if")
-    public Map<String, Object> whatIf(@PathVariable String projectId,
-                                      @RequestBody Map<String, Object> body) {
-        String mitigation = body.getOrDefault("mitigation", "authorize protected operations").toString();
-        return Map.of("project_id", projectId,
-                "predicted_effect", "AP-001 may close if authorization_enforced is SATISFIED",
-                "evidence", "PREDICTION_ONLY",
-                "mitigation", mitigation,
-                "functional_constraints", List.of("authorized diagnostic request must continue to succeed"));
+    public Map<String, Object> whatIf(
+            @PathVariable String projectId, @RequestBody Map<String, Object> request) {
+        throw new ResponseStatusException(HttpStatus.NOT_IMPLEMENTED,
+                "What-if analysis is not yet implemented");
     }
 
     @GetMapping("/health/live")
-    public Map<String, Object> live() {
+    public Map<String, String> live() {
         return Map.of("status", "live");
     }
+
+    public record AssessmentRequest(@NotBlank String snapshotId) { }
 }

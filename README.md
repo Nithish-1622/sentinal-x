@@ -16,7 +16,8 @@ hardware, certification or production penetration-testing claims.
 
 ## Local demo
 
-Prerequisites: Git, JDK 21, Maven 3.9.11, Node 24, Python 3.13/3.14, uv,
+Prerequisites: Git, GNU Make, PowerShell 5.1+ (Windows) or PowerShell 7
+(other platforms), JDK 21, Maven 3.9.11, Node 24, Python 3.13/3.14, uv,
 Rust 1.101+, Docker Engine and Docker Compose.
 
 ```powershell
@@ -29,6 +30,37 @@ make demo
 
 Open `http://localhost:5173`. The UI explicitly labels offline fixture AI and
 logical simulation. It is not a real-CAN or real-vehicle test.
+Published service and infrastructure ports bind to loopback only by default;
+the demo does not include OIDC/RBAC or project-membership authorization.
+The demo workspace can import a JSON topology up to 1 MB. Uploaded bytes are
+stored in the project-scoped `artifact-data` volume, while extracted facts,
+artifact references and snapshot digests are recorded by the workspace service.
+After publication, the reasoning service fetches that immutable workspace
+snapshot, derives bounded deterministic paths/findings from static topology
+facts, retains UNKNOWN authorization unless implementation evidence exists,
+and persists the result in its own database. These are model-based candidate
+findings, not validated vulnerabilities or vehicle observations.
+The imported-fact view includes a bounded, keyboard-accessible topology graph;
+selecting a component or connection displays its source locator. Published
+snapshots can be exported as a versioned JSON envelope and re-imported for
+read-only validation; the browser checks the supported schema and canonical
+SHA-256 digest before previewing it. The Markdown assessment export is bound
+to the current snapshot and reports actual findings, paths, obligations,
+diagnostics and limitations; simulator run observations remain in separate
+project run history and are not represented as included in that report.
+Candidate paths also produce pending-review dual-oracle obligations; no
+reviewer identity or approval is inferred by the demo.
+The validation service runs an in-process dual-oracle state machine against
+three named synthetic fixtures and returns a deterministic trace. It emits no
+CAN/UDS traffic; results are stored in the validation service's append-only
+local ledger/Compose volume and can be reloaded from the project-scoped run
+history in the UI. Reviewer approval is explicitly marked unverified in this
+local demo.
+Only the documented JSON topology subset is extracted; other import formats
+remain unsupported.
+The bundled synthetic topology contains seven ECUs and is checked against its
+manifest. Independent 15–25 weakness/control labels and comparative research
+results are not yet available; the research evaluation remains blocked.
 
 Service ports:
 

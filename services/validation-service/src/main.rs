@@ -1,6 +1,22 @@
-use axum::{routing::{get, post}, Json, Router};
+mod ledger;
+
+use axum::{
+    Json, Router,
+    extract::{Path, State},
+    http::StatusCode,
+    routing::{get, post},
+};
+use ledger::{LedgerError, RunLedger};
+use sentinelx_contracts::ProblemDetails;
+use sentinelx_simulator::{FixtureVariant, SimulationTraceStep, simulate};
 use serde::{Deserialize, Serialize};
-use std::net::SocketAddr;
+use sha2::{Digest, Sha256};
+use std::{net::SocketAddr, path::PathBuf};
+
+#[derive(Clone)]
+struct AppState {
+    ledger: RunLedger,
+}
 
 #[derive(Clone, Deserialize)]
 struct RunRequest {
@@ -11,41 +27,154 @@ struct RunRequest {
     fixture_variant: String,
 }
 
-#[derive(Clone, Serialize)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
 struct RunResult {
     run_id: String,
+    project_id: String,
     status: String,
+    plan_digest: String,
+    approval_digest: String,
+    approval_verification: String,
+    snapshot_digest: String,
+    environment_digest: String,
     adversarial_oracle: String,
     benign_oracle: String,
     overall: String,
     environment_profile: String,
+    execution_kind: String,
+    trace: Vec<SimulationTraceStep>,
 }
 
-async fn run(Json(req): Json<RunRequest>) -> Json<RunResult> {
-    if !valid_sha256(&req.plan_digest)
-        || !valid_sha256(&req.approval_digest)
-        || !valid_sha256(&req.snapshot_digest)
-        || !valid_sha256(&req.environment_digest)
+async fn run(
+    State(state): State<AppState>,
+    Path(project_id): Path<String>,
+    Json(request): Json<RunRequest>,
+) -> Result<Json<RunResult>, (StatusCode, Json<ProblemDetails>)> {
+    let result = build_run_result(&project_id, request)?;
+    let persisted = state
+        .ledger
+        .record(result)
+        .await
+        .map_err(ledger_error_response)?;
+    Ok(Json(persisted))
+}
+
+fn build_run_result(
+    project_id: &str,
+    request: RunRequest,
+) -> Result<RunResult, (StatusCode, Json<ProblemDetails>)> {
+    if !valid_project_id(project_id) {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_PROJECT_ID",
+            "Project ID must contain only ASCII letters, digits, or hyphens",
+        ));
+    }
+    if !valid_sha256(&request.plan_digest)
+        || !valid_sha256(&request.approval_digest)
+        || !valid_sha256(&request.snapshot_digest)
+        || !valid_sha256(&request.environment_digest)
     {
-        return Json(RunResult {
-            run_id: uuid::Uuid::new_v4().to_string(),
-            status: "failed".to_string(),
-            adversarial_oracle: "INCONCLUSIVE".to_string(),
-            benign_oracle: "INCONCLUSIVE".to_string(),
-            overall: "INCONCLUSIVE".to_string(),
-            environment_profile: "logical-v1".to_string(),
-        });
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_DIGEST",
+            "Plan, approval reference, snapshot, and environment values must be SHA-256 digests",
+        ));
     }
 
-    let (adversarial, benign, overall) = evaluate_variant(req.fixture_variant.as_str());
-    Json(RunResult {
-        run_id: uuid::Uuid::new_v4().to_string(),
-        status: "succeeded".to_string(),
-        adversarial_oracle: adversarial.to_string(),
-        benign_oracle: benign.to_string(),
-        overall: overall.to_string(),
+    let variant = FixtureVariant::parse(&request.fixture_variant).ok_or_else(|| {
+        api_error(
+            StatusCode::UNPROCESSABLE_ENTITY,
+            "UNSUPPORTED_FIXTURE",
+            "Only the named synthetic fixture variants are supported",
+        )
+    })?;
+    let result = simulate(variant);
+    let binding = format!(
+        "{}|{}|{}|{}|{}|{}",
+        project_id,
+        request.plan_digest,
+        request.approval_digest,
+        request.snapshot_digest,
+        request.environment_digest,
+        request.fixture_variant
+    );
+    let run_id = format!(
+        "RUN-{}",
+        &hex::encode(Sha256::digest(binding.as_bytes()))[..24]
+    );
+
+    Ok(RunResult {
+        run_id,
+        project_id: project_id.to_string(),
+        status: "completed".to_string(),
+        plan_digest: request.plan_digest,
+        approval_digest: request.approval_digest,
+        approval_verification: "not_verified".to_string(),
+        snapshot_digest: request.snapshot_digest,
+        environment_digest: request.environment_digest,
+        adversarial_oracle: verdict(result.adversarial_oracle),
+        benign_oracle: verdict(result.benign_oracle),
+        overall: verdict(result.overall),
         environment_profile: "logical-v1".to_string(),
+        execution_kind: "synthetic_state_machine".to_string(),
+        trace: result.trace,
     })
+}
+
+async fn list_runs(
+    State(state): State<AppState>,
+    Path(project_id): Path<String>,
+) -> Result<Json<Vec<RunResult>>, (StatusCode, Json<ProblemDetails>)> {
+    if !valid_project_id(&project_id) {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_PROJECT_ID",
+            "Project ID must contain only ASCII letters, digits, or hyphens",
+        ));
+    }
+    Ok(Json(state.ledger.list(&project_id).await))
+}
+
+async fn get_run(
+    State(state): State<AppState>,
+    Path((project_id, run_id)): Path<(String, String)>,
+) -> Result<Json<RunResult>, (StatusCode, Json<ProblemDetails>)> {
+    if !valid_project_id(&project_id) {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_PROJECT_ID",
+            "Project ID must contain only ASCII letters, digits, or hyphens",
+        ));
+    }
+    state
+        .ledger
+        .get(&project_id, &run_id)
+        .await
+        .map(Json)
+        .ok_or_else(|| {
+            api_error(
+                StatusCode::NOT_FOUND,
+                "RUN_NOT_FOUND",
+                "Test run was not found",
+            )
+        })
+}
+
+fn verdict(value: sentinelx_simulator::OracleVerdict) -> String {
+    match value {
+        sentinelx_simulator::OracleVerdict::Pass => "PASS",
+        sentinelx_simulator::OracleVerdict::Fail => "FAIL",
+    }
+    .to_string()
+}
+
+fn valid_project_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 64
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
 }
 
 fn valid_sha256(value: &str) -> bool {
@@ -55,60 +184,227 @@ fn valid_sha256(value: &str) -> bool {
     hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())
 }
 
-fn evaluate_variant(variant: &str) -> (&'static str, &'static str, &'static str) {
-    match variant {
-        "missing_authorization" => ("FAIL", "PASS", "FAIL"),
-        "block_all" => ("PASS", "FAIL", "FAIL"),
-        "corrected" => ("PASS", "PASS", "PASS"),
-        _ => ("INCONCLUSIVE", "INCONCLUSIVE", "INCONCLUSIVE"),
+fn ledger_error_response(error: LedgerError) -> (StatusCode, Json<ProblemDetails>) {
+    match error {
+        LedgerError::Conflict => api_error(
+            StatusCode::CONFLICT,
+            "RUN_ID_CONFLICT",
+            "Run identifier is already bound to different validation evidence",
+        ),
+        LedgerError::Full => api_error(
+            StatusCode::INSUFFICIENT_STORAGE,
+            "VALIDATION_STORE_FULL",
+            "Validation result store reached its configured safety limit",
+        ),
+        LedgerError::InvalidData(detail) => {
+            tracing::error!(%detail, "Validation result store contains invalid data");
+            api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "VALIDATION_STORE_INVALID",
+                "Validation result store is unavailable",
+            )
+        }
+        LedgerError::Io(error) => {
+            tracing::error!(%error, "Validation result could not be persisted");
+            api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "VALIDATION_STORE_UNAVAILABLE",
+                "Validation result could not be persisted",
+            )
+        }
+        LedgerError::Serialization(error) => {
+            tracing::error!(%error, "Validation result could not be serialized");
+            api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "VALIDATION_SERIALIZATION_FAILED",
+                "Validation result could not be serialized",
+            )
+        }
+        LedgerError::WriteFailed => api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "VALIDATION_STORE_UNAVAILABLE",
+            "Validation result store is unavailable after a write failure",
+        ),
     }
 }
 
+fn api_error(status: StatusCode, code: &str, detail: &str) -> (StatusCode, Json<ProblemDetails>) {
+    (
+        status,
+        Json(ProblemDetails {
+            code: code.to_string(),
+            status: status.as_u16(),
+            detail: detail.to_string(),
+            correlation_id: uuid::Uuid::new_v4().to_string(),
+        }),
+    )
+}
+
 async fn health() -> Json<serde_json::Value> {
-    Json(serde_json::json!({"status":"live","profile":"logical-v1","native_vcan":"not_available_on_windows"}))
+    Json(serde_json::json!({
+        "status": "live",
+        "profile": "logical-v1",
+        "execution_kind": "synthetic_state_machine",
+        "native_vcan": "not_implemented"
+    }))
 }
 
 #[tokio::main]
-async fn main() {
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing_subscriber::fmt().init();
+    let ledger_path = std::env::var_os("VALIDATION_STORE_PATH")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("data/validation/runs.jsonl"));
+    let state = AppState {
+        ledger: RunLedger::open(ledger_path)
+            .await
+            .map_err(std::io::Error::other)?,
+    };
     let app = Router::new()
-        .route("/api/v1/test-runs", post(run))
-        .route("/health/live", get(health));
+        .route(
+            "/api/v1/projects/{project_id}/test-runs",
+            post(run).get(list_runs),
+        )
+        .route(
+            "/api/v1/projects/{project_id}/test-runs/{run_id}",
+            get(get_run),
+        )
+        .route("/health/live", get(health))
+        .with_state(state);
     let addr = SocketAddr::from(([0, 0, 0, 0], 8084));
-    axum::serve(tokio::net::TcpListener::bind(addr).await.unwrap(), app).await.unwrap();
+    let listener = tokio::net::TcpListener::bind(addr).await?;
+    axum::serve(listener, app).await?;
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{evaluate_variant, valid_sha256};
+    use super::{AppState, RunRequest, build_run_result, get_run, list_runs, run, valid_sha256};
+    use crate::ledger::RunLedger;
+    use axum::http::StatusCode;
+    use axum::{Json, extract::Path};
 
-    #[test]
-    fn corrected_fixture_passes_both_oracles() {
-        assert_eq!(("PASS", "PASS", "PASS"), evaluate_variant("corrected"));
+    fn request(variant: &str) -> RunRequest {
+        RunRequest {
+            plan_digest: digest("1"),
+            approval_digest: digest("2"),
+            snapshot_digest: digest("3"),
+            environment_digest: digest("4"),
+            fixture_variant: variant.to_string(),
+        }
+    }
+
+    fn digest(character: &str) -> String {
+        format!("sha256:{}", character.repeat(64))
     }
 
     #[test]
-    fn missing_authorization_overall_fails() {
-        assert_eq!(("FAIL", "PASS", "FAIL"), evaluate_variant("missing_authorization"));
+    fn requires_sha256_binding_fields() {
+        assert!(valid_sha256(
+            "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+        ));
+        assert!(!valid_sha256("sha256:abc"));
+        assert!(!valid_sha256("0123456789abcdef"));
     }
 
     #[test]
-    fn block_all_fails_benign_operation() {
-        assert_eq!(("PASS", "FAIL", "FAIL"), evaluate_variant("block_all"));
+    fn rejects_invalid_digests_with_a_problem_response() {
+        let mut req = request("corrected");
+        req.approval_digest = "not-a-digest".to_string();
+
+        let error = build_run_result("project-1", req).unwrap_err();
+
+        assert_eq!(StatusCode::BAD_REQUEST, error.0);
+        assert_eq!("INVALID_DIGEST", error.1.0.code);
     }
 
     #[test]
-    fn unknown_variant_is_inconclusive_not_pass() {
+    fn rejects_variants_outside_the_synthetic_allowlist() {
+        let error = build_run_result("project-1", request("arbitrary_payload")).unwrap_err();
+
+        assert_eq!(StatusCode::UNPROCESSABLE_ENTITY, error.0);
+        assert_eq!("UNSUPPORTED_FIXTURE", error.1.0.code);
+    }
+
+    #[test]
+    fn run_is_reproducible_and_discloses_unverified_approval_reference() {
+        let first = build_run_result("project-1", request("corrected")).unwrap();
+        let second = build_run_result("project-1", request("corrected")).unwrap();
+
+        assert_eq!(first, second);
+        assert_eq!("PASS", first.overall);
+        assert_eq!("not_verified", first.approval_verification);
+        assert_eq!("synthetic_state_machine", first.execution_kind);
+        assert_eq!(2, first.trace.len());
+        assert_eq!("unauthorized_protected_operation", first.trace[0].case_id);
+    }
+
+    #[test]
+    fn run_id_is_project_scoped_and_project_ids_are_bounded() {
+        let first = build_run_result("project-1", request("corrected")).unwrap();
+        let other_project = build_run_result("project-2", request("corrected")).unwrap();
+
+        assert_ne!(first.run_id, other_project.run_id);
         assert_eq!(
-            ("INCONCLUSIVE", "INCONCLUSIVE", "INCONCLUSIVE"),
-            evaluate_variant("unknown")
+            StatusCode::BAD_REQUEST,
+            build_run_result("bad/project", request("corrected"))
+                .unwrap_err()
+                .0
         );
     }
 
-    #[test]
-    fn requires_lower_or_uppercase_hex_sha256_binding() {
-        assert!(valid_sha256("sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
-        assert!(!valid_sha256("sha256:abc"));
-        assert!(!valid_sha256("0123456789abcdef"));
+    #[tokio::test]
+    async fn project_scoped_handlers_persist_list_and_retrieve_runs() {
+        let directory = std::env::temp_dir().join(format!(
+            "sentinelx-validation-handlers-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let path = directory.join("runs.jsonl");
+        let ledger = RunLedger::open(&path).await.unwrap();
+        let created = run(
+            axum::extract::State(AppState {
+                ledger: ledger.clone(),
+            }),
+            Path("project-a".to_string()),
+            Json(request("corrected")),
+        )
+        .await
+        .unwrap()
+        .0;
+
+        let listed = list_runs(
+            axum::extract::State(AppState {
+                ledger: ledger.clone(),
+            }),
+            Path("project-a".to_string()),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(vec![created.clone()], listed);
+
+        let found = get_run(
+            axum::extract::State(AppState {
+                ledger: ledger.clone(),
+            }),
+            Path(("project-a".to_string(), created.run_id.clone())),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(created, found);
+
+        let not_found = get_run(
+            axum::extract::State(AppState {
+                ledger: ledger.clone(),
+            }),
+            Path(("project-b".to_string(), found.run_id)),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(StatusCode::NOT_FOUND, not_found.0);
+
+        drop(ledger);
+        tokio::fs::remove_dir_all(directory).await.unwrap();
     }
 }
