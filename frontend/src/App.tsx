@@ -117,6 +117,26 @@ type SnapshotDiff = {
   stale_assessment_status: "not_tracked";
 };
 
+type ChangeImpact = {
+  project_id: string;
+  base_snapshot_id: string;
+  base_snapshot_digest: string;
+  current_snapshot_id: string;
+  current_snapshot_digest: string;
+  before_paths: Array<{ id: string; status: string }>;
+  after_paths: Array<{ id: string; status: string }>;
+  before_findings: Array<{ id: string; target: string }>;
+  after_findings: Array<{ id: string; target: string }>;
+  assessment_freshness_status: "not_tracked";
+  test_plan: {
+    status: "planned_not_run";
+    full_fallback_required: true;
+    selected_case_ids: string[];
+    skipped_case_ids: string[];
+    selection_reason: string;
+  };
+};
+
 type SnapshotPayload = {
   source_artifact_hash: string;
   facts: ExtractedFact[];
@@ -258,6 +278,34 @@ function isSnapshotDiff(value: unknown): value is SnapshotDiff {
     && value.removed_count === value.removed_facts.length
     && value.test_selection_status === "not_computed"
     && value.stale_assessment_status === "not_tracked";
+}
+
+function isChangeImpact(value: unknown): value is ChangeImpact {
+  const isSummary = (item: unknown): item is Record<string, unknown> => isRecord(item)
+    && typeof item.id === "string";
+  return isRecord(value)
+    && typeof value.project_id === "string"
+    && typeof value.base_snapshot_id === "string"
+    && typeof value.base_snapshot_digest === "string"
+    && typeof value.current_snapshot_id === "string"
+    && typeof value.current_snapshot_digest === "string"
+    && Array.isArray(value.before_paths)
+    && value.before_paths.every((item) => isSummary(item) && typeof item.status === "string")
+    && Array.isArray(value.after_paths)
+    && value.after_paths.every((item) => isSummary(item) && typeof item.status === "string")
+    && Array.isArray(value.before_findings)
+    && value.before_findings.every((item) => isSummary(item) && typeof item.target === "string")
+    && Array.isArray(value.after_findings)
+    && value.after_findings.every((item) => isSummary(item) && typeof item.target === "string")
+    && value.assessment_freshness_status === "not_tracked"
+    && isRecord(value.test_plan)
+    && value.test_plan.status === "planned_not_run"
+    && value.test_plan.full_fallback_required === true
+    && Array.isArray(value.test_plan.selected_case_ids)
+    && value.test_plan.selected_case_ids.every((id) => typeof id === "string")
+    && Array.isArray(value.test_plan.skipped_case_ids)
+    && value.test_plan.skipped_case_ids.length === 0
+    && typeof value.test_plan.selection_reason === "string";
 }
 
 function isRevisionProposal(value: unknown): value is RevisionProposal {
@@ -680,6 +728,7 @@ export default function App() {
   const [snapshotHistory, setSnapshotHistory] = useState<StoredSnapshot[]>([]);
   const [diffBaseSnapshotId, setDiffBaseSnapshotId] = useState("");
   const [snapshotDiff, setSnapshotDiff] = useState<SnapshotDiff | null>(null);
+  const [changeImpact, setChangeImpact] = useState<ChangeImpact | null>(null);
   const [snapshotDiffBusy, setSnapshotDiffBusy] = useState(false);
   const [snapshotDiffError, setSnapshotDiffError] = useState("");
   const [revisionProposal, setRevisionProposal] = useState<RevisionProposal | null>(null);
@@ -733,6 +782,7 @@ export default function App() {
     setSnapshotHistory([]);
     setDiffBaseSnapshotId("");
     setSnapshotDiff(null);
+    setChangeImpact(null);
     setSnapshotDiffError("");
     setRevisionProposal(null);
     setRevisionError("");
@@ -855,6 +905,7 @@ export default function App() {
   async function compareCurrentSnapshot() {
     setSnapshotDiffBusy(true);
     setSnapshotDiff(null);
+    setChangeImpact(null);
     setSnapshotDiffError("");
     try {
       if (!snapshot || !diffBaseSnapshotId || diffBaseSnapshotId === snapshot.id) {
@@ -877,6 +928,19 @@ export default function App() {
         throw new Error("Snapshot comparison response does not match the selected snapshots.");
       }
       setSnapshotDiff(value);
+      const impact: unknown = await postJson<unknown>(
+        `/api/reasoning/projects/${encodeURIComponent(projectId)}/change-impact`,
+        { base_snapshot_id: base.id, current_snapshot_id: snapshot.id },
+      );
+      if (!isChangeImpact(impact)
+          || impact.project_id !== projectId
+          || impact.base_snapshot_id !== base.id
+          || impact.base_snapshot_digest !== base.canonical_digest
+          || impact.current_snapshot_id !== snapshot.id
+          || impact.current_snapshot_digest !== snapshot.canonical_digest) {
+        throw new Error("Reasoning impact response does not match the selected snapshots.");
+      }
+      setChangeImpact(impact);
     } catch (e) {
       setSnapshotDiffError(e instanceof Error ? e.message : "Unable to compare project snapshots.");
     } finally {
@@ -891,6 +955,7 @@ export default function App() {
     setExtraction(null);
     setSnapshot(null);
     setSnapshotDiff(null);
+    setChangeImpact(null);
     setSnapshotDiffError("");
     setRevisionProposal(null);
     setRevisionError("");
@@ -1548,6 +1613,7 @@ export default function App() {
                       onChange={(event) => {
                         setDiffBaseSnapshotId(event.target.value);
                         setSnapshotDiff(null);
+                        setChangeImpact(null);
                         setSnapshotDiffError("");
                       }}
                     >
@@ -1588,6 +1654,33 @@ export default function App() {
                       {fact.object ? ` → ${fact.object}` : ""}
                     </li>
                   ))}</ul>
+                  {changeImpact && <section aria-label="Reasoning change impact">
+                    <h5>Before and after reasoning</h5>
+                    <p>Assessment freshness: not tracked.</p>
+                    <h6>Paths before</h6>
+                    <ul>{changeImpact.before_paths.map((path) =>
+                      <li key={path.id}>{path.id} — {path.status}</li>)}</ul>
+                    {!changeImpact.before_paths.length && <p>None.</p>}
+                    <h6>Paths after</h6>
+                    <ul>{changeImpact.after_paths.map((path) =>
+                      <li key={path.id}>{path.id} — {path.status}</li>)}</ul>
+                    {!changeImpact.after_paths.length && <p>None.</p>}
+                    <h6>Findings before</h6>
+                    <ul>{changeImpact.before_findings.map((finding) =>
+                      <li key={finding.id}>{finding.id} — {finding.target}</li>)}</ul>
+                    {!changeImpact.before_findings.length && <p>None.</p>}
+                    <h6>Findings after</h6>
+                    <ul>{changeImpact.after_findings.map((finding) =>
+                      <li key={finding.id}>{finding.id} — {finding.target}</li>)}</ul>
+                    {!changeImpact.after_findings.length && <p>None.</p>}
+                    <h5>Fallback test plan</h5>
+                    <p>Status: planned, not run. Full fallback suite required.</p>
+                    <p>{changeImpact.test_plan.selection_reason}</p>
+                    <ul>{changeImpact.test_plan.selected_case_ids.map((id) =>
+                      <li key={id}>{id}</li>)}</ul>
+                    {!changeImpact.test_plan.selected_case_ids.length && <p>No cases selected.</p>}
+                    <p>No tests were executed by this comparison.</p>
+                  </section>}
                 </section>}
               </section>
               <button onClick={exportCanonicalSnapshot} disabled={exportBusy}>

@@ -69,6 +69,11 @@ return digest-verified added/removed fact sets. It does not yet mark prior
 assessments stale, calculate reverse dependencies, or select impacted tests.
 The UI can display this fact-level comparison when an earlier snapshot exists,
 while labeling freshness tracking and test selection as unavailable.
+For the same comparison, the reasoning API also re-analyzes both snapshots and
+returns the before/after paths and findings plus a conservative full synthetic
+oracle test plan. The UI labels this plan "planned, not run"; no tests are
+executed, no assessment is persisted or invalidated, and reverse dependency
+coverage is unavailable.
 Candidate paths also produce pending-review dual-oracle obligations; no
 reviewer identity or approval is inferred by the demo.
 The mitigation preview can temporarily assume authorization is satisfied for

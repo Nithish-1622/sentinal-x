@@ -303,6 +303,28 @@ describe("Sentinel-X Studio", () => {
       .mockResolvedValueOnce({
         ok: true,
         json: async () => ({
+          project_id: "demo-project",
+          base_snapshot_id: "snapshot-old",
+          base_snapshot_digest: "sha256:base",
+          current_snapshot_id: "snapshot-1",
+          current_snapshot_digest: "sha256:published",
+          before_paths: [{ id: "path-before", status: "conditional" }],
+          after_paths: [{ id: "path-after", status: "blocked" }],
+          before_findings: [{ id: "finding-before", target: "DiagnosticECU" }],
+          after_findings: [],
+          assessment_freshness_status: "not_tracked",
+          test_plan: {
+            status: "planned_not_run",
+            full_fallback_required: true,
+            selected_case_ids: ["unauthorized_protected_operation"],
+            skipped_case_ids: [],
+            selection_reason: "Dependency coverage is not available.",
+          },
+        }),
+      })
+      .mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
           id: "proposal-1",
           provider_mode: "fixture",
           model: "offline-fixture-v1",
@@ -405,10 +427,21 @@ describe("Sentinel-X Studio", () => {
       base_snapshot_id: "snapshot-old",
       current_snapshot_id: "snapshot-1",
     });
+    const changeImpactRegion = await screen.findByRole("region", { name: "Reasoning change impact" });
+    expect(changeImpactRegion).toHaveTextContent("path-before — conditional");
+    expect(changeImpactRegion).toHaveTextContent("path-after — blocked");
+    expect(changeImpactRegion).toHaveTextContent("finding-before — DiagnosticECU");
+    expect(changeImpactRegion).toHaveTextContent("Status: planned, not run.");
+    expect(changeImpactRegion).toHaveTextContent("Dependency coverage is not available.");
+    expect(fetchMock.mock.calls[6][0]).toBe("/api/reasoning/projects/demo-project/change-impact");
+    expect(JSON.parse(fetchMock.mock.calls[6][1].body as string)).toEqual({
+      base_snapshot_id: "snapshot-old",
+      current_snapshot_id: "snapshot-1",
+    });
     fireEvent.click(screen.getByRole("button", { name: "Draft AI threat proposal" }));
     expect(await screen.findByRole("region", { name: "AI proposal for finding-1" }))
       .toHaveTextContent("draft only");
-    const aiRequest = fetchMock.mock.calls[6];
+    const aiRequest = fetchMock.mock.calls[7];
     expect(aiRequest[0]).toBe("/api/ai/projects/demo-project/ai/proposals");
     expect(JSON.parse(aiRequest[1].body as string)).toMatchObject({
       kind: "threat",
@@ -426,7 +459,7 @@ describe("Sentinel-X Studio", () => {
     fireEvent.click(screen.getByRole("button", { name: "What-if: enforce authorization" }));
     expect(await screen.findByRole("region", { name: "Mitigation what-if for finding-1" }))
       .toHaveTextContent("counterfactual prediction only");
-    const whatIfRequest = fetchMock.mock.calls[7];
+    const whatIfRequest = fetchMock.mock.calls[8];
     expect(whatIfRequest[0]).toBe("/api/reasoning/projects/demo-project/what-if");
     expect(JSON.parse(whatIfRequest[1].body as string)).toEqual({
       snapshot_id: "snapshot-1",
@@ -453,7 +486,7 @@ describe("Sentinel-X Studio", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Export canonical IR" }));
     await waitFor(() => expect(downloadName).toBe("sentinelx-snapshot-snapshot-1.json"));
-    expect(fetchMock.mock.calls[8][0])
+    expect(fetchMock.mock.calls[9][0])
       .toBe("/api/workspace/projects/demo-project/snapshots/snapshot-1");
     expect(createObjectUrl).toHaveBeenCalledWith(expect.objectContaining({
       type: "application/json",
