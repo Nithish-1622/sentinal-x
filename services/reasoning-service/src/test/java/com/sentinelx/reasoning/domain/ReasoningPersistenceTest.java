@@ -6,6 +6,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.BDDMockito.given;
 
 import com.sentinelx.reasoning.ReasoningApplication;
+import com.sentinelx.reasoning.api.KnowledgeController;
 import com.sentinelx.reasoning.domain.AssuranceAssessmentService.AuthorizationOverride;
 import java.util.List;
 import org.junit.jupiter.api.BeforeEach;
@@ -34,6 +35,10 @@ class ReasoningPersistenceTest {
     private AssuranceAssessmentService assessmentService;
     @Autowired
     private ReasoningRepository repository;
+    @Autowired
+    private KnowledgeCatalog knowledgeCatalog;
+    @Autowired
+    private KnowledgeController knowledgeController;
     @Autowired
     private JdbcTemplate jdbc;
     @MockitoBean
@@ -66,6 +71,8 @@ class ReasoningPersistenceTest {
         assertEquals(2, repository.findings("project-1").size());
         assertEquals(2, repository.paths("project-1").size());
         assertEquals("snapshot-1", result.snapshotId());
+        assertEquals(List.of("SX-KNOWLEDGE-DIAG-AUTH-001"),
+                result.findings().getFirst().knowledgeEntryIds());
         var evidence = repository.paths("project-1").getFirst().path("evidence");
         assertEquals(5, evidence.size());
         assertEquals("$.connections[0]", evidence.get(4).asText());
@@ -81,6 +88,27 @@ class ReasoningPersistenceTest {
 
         assertEquals(502, exception.getStatusCode().value());
         assertTrue(repository.assessments("project-1").isEmpty());
+    }
+
+    @Test
+    void offlineKnowledgePackIsVersionedAttributedAndExplicitAboutCoverage() {
+        var pack = knowledgeCatalog.pack("sentinelx.automotive-diagnostics");
+
+        assertEquals("1.0.0", pack.version());
+        assertEquals(List.of(pack), knowledgeController.packs());
+        assertEquals(pack, knowledgeController.pack(pack.packId()));
+        var unknownPack = assertThrows(ResponseStatusException.class,
+                () -> knowledgeController.pack("missing"));
+        assertEquals(404, unknownPack.getStatusCode().value());
+        assertTrue(pack.coverage().contains("not a complete taxonomy"));
+        assertTrue(pack.sources().stream().allMatch(source ->
+                source.uri().startsWith("https://") && source.termsUri().startsWith("https://")
+                        && !source.licenseNote().isBlank()));
+        assertTrue(pack.entries().stream().anyMatch(entry ->
+                entry.ruleIds().contains("AUTO-DIAG-001")
+                        && entry.taxonomyRefs().contains("EMB3D-PID-4111")
+                        && entry.taxonomyRefs().contains("CWE-306")
+                        && entry.mitigationRefs().contains("EMB3D-MID-018")));
     }
 
     @Test

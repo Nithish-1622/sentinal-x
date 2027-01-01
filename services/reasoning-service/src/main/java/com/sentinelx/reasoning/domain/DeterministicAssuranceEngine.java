@@ -22,6 +22,14 @@ public final class DeterministicAssuranceEngine {
     private static final int MAX_PATHS = 100;
     private static final int MAX_PATH_LENGTH = 32;
     private static final int MAX_EXPANSIONS = 10_000;
+    private final List<String> knowledgeEntryIds;
+
+    public DeterministicAssuranceEngine(KnowledgeCatalog knowledgeCatalog) {
+        knowledgeEntryIds = knowledgeCatalog.entryIdsForRule(RULE_ID);
+        if (knowledgeEntryIds.isEmpty()) {
+            throw new IllegalStateException("No offline knowledge entry is mapped to " + RULE_ID);
+        }
+    }
 
     public Result analyze(String projectId, String snapshotId, String snapshotDigest, List<Fact> facts) {
         return analyze(projectId, snapshotId, snapshotDigest, facts, Map.of());
@@ -148,6 +156,7 @@ public final class DeterministicAssuranceEngine {
                         evidence,
                         List.of("Static or dynamic implementation evidence for authorization_enforced"),
                         List.of(RULE_ID),
+                        knowledgeEntryIds,
                         "low"));
                 obligations.add(new Obligation(
                         "OB-" + shortDigest(snapshotDigest + "|" + findingId),
@@ -334,6 +343,7 @@ public final class DeterministicAssuranceEngine {
             List<String> evidence,
             List<String> missingEvidence,
             List<String> ruleIds,
+            List<String> knowledgeEntryIds,
             String confidence) { }
     public record Obligation(
             String id,
