@@ -17,6 +17,34 @@ async function getJson<T>(url: string): Promise<T> {
   return response.json() as Promise<T>;
 }
 
+function uploadArtifact(
+  file: File,
+  projectId: string,
+  onProgress: (percentage: number) => void,
+): Promise<{ ok: boolean; status: number; json: () => Promise<unknown> }> {
+  return new Promise((resolve, reject) => {
+    const request = new XMLHttpRequest();
+    request.open("POST", "/api/artifact/extractions");
+    request.setRequestHeader("Content-Type", "application/octet-stream");
+    request.setRequestHeader("X-Project-Id", projectId);
+    request.setRequestHeader("X-Logical-Path", file.name);
+    request.setRequestHeader("X-Artifact-Kind", "application/json");
+    request.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable && event.total > 0) {
+        onProgress(Math.min(100, Math.floor((event.loaded / event.total) * 100)));
+      }
+    });
+    request.addEventListener("load", () => resolve({
+      ok: request.status >= 200 && request.status < 300,
+      status: request.status,
+      json: async () => JSON.parse(request.responseText) as unknown,
+    }));
+    request.addEventListener("error", () => reject(new Error("Artifact upload failed due to a network error.")));
+    request.addEventListener("abort", () => reject(new Error("Artifact upload was cancelled.")));
+    request.send(file);
+  });
+}
+
 type RunResult = {
   run_id: string;
   adversarial_oracle: string;
@@ -812,6 +840,7 @@ export default function App() {
   const [error, setError] = useState("");
   const [importBusy, setImportBusy] = useState(false);
   const [importError, setImportError] = useState("");
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [irImportBusy, setIrImportBusy] = useState(false);
   const [irImportError, setIrImportError] = useState("");
   const [importedSnapshot, setImportedSnapshot] = useState<ImportedSnapshot | null>(null);
@@ -1061,6 +1090,7 @@ export default function App() {
 
   async function importTopology(file: File) {
     setImportBusy(true);
+    setUploadProgress(0);
     setImportError("");
     setExportError("");
     setExtraction(null);
@@ -1090,16 +1120,8 @@ export default function App() {
         throw new Error("Only application/json files with a .json filename are supported.");
       }
 
-      const response = await fetch("/api/artifact/extractions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/octet-stream",
-          "X-Project-Id": projectId,
-          "X-Logical-Path": file.name,
-          "X-Artifact-Kind": "application/json",
-        },
-        body: file,
-      });
+      const response = await uploadArtifact(file, projectId, setUploadProgress);
+      setUploadProgress(null);
       if (!response.ok) throw new Error(`Extraction request failed: ${response.status}`);
       const extracted = await response.json() as ExtractionResult;
       setExtraction(extracted);
@@ -1134,6 +1156,7 @@ export default function App() {
       setImportError(e instanceof Error ? e.message : "Unable to complete import and assessment.");
     } finally {
       setImportBusy(false);
+      setUploadProgress(null);
     }
   }
 
@@ -1664,7 +1687,19 @@ export default function App() {
               if (file) void importTopology(file);
             }}
           />
-          {importBusy && <p role="status">Extracting and publishing…</p>}
+          {importBusy && uploadProgress !== null && <div>
+            <label htmlFor="artifact-upload-progress">Artifact upload progress</label>
+            <progress
+              id="artifact-upload-progress"
+              aria-label="Artifact upload progress"
+              max={100}
+              value={uploadProgress}
+            />
+            <p>{uploadProgress}% uploaded</p>
+          </div>}
+          {importBusy && <p role="status">
+            {uploadProgress === null ? "Extracting and publishing…" : "Uploading artifact…"}
+          </p>}
           {importError && <p className="error" role="alert">{importError}</p>}
           <h4>Validate exported canonical IR</h4>
           <p>Inspect a saved Sentinel-X snapshot without publishing or changing project data.</p>

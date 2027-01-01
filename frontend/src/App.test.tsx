@@ -42,6 +42,49 @@ function installFetchMock(
   }));
 }
 
+class UploadXhrMock {
+  static responseBody: unknown;
+  static latest: UploadXhrMock | null = null;
+
+  readonly headers = new Map<string, string>();
+  readonly listeners = new Map<string, EventListener>();
+  readonly upload = {
+    addEventListener: (_type: string, listener: (event: ProgressEvent) => void) => {
+      this.progressListener = listener;
+    },
+  };
+  readonly open = vi.fn();
+  readonly setRequestHeader = vi.fn((name: string, value: string) => {
+    this.headers.set(name, value);
+  });
+  readonly addEventListener = vi.fn((type: string, listener: EventListener) => {
+    this.listeners.set(type, listener);
+  });
+  readonly send = vi.fn((body: XMLHttpRequestBodyInit) => {
+    this.body = body;
+    this.progressListener?.({ lengthComputable: true, loaded: 50, total: 100 } as ProgressEvent);
+    window.setTimeout(() => {
+      this.responseText = JSON.stringify(UploadXhrMock.responseBody);
+      this.listeners.get("load")?.(new Event("load"));
+    }, 25);
+  });
+  status = 201;
+  responseText = "";
+  body: XMLHttpRequestBodyInit | null = null;
+  private progressListener: ((event: ProgressEvent) => void) | null = null;
+
+  constructor() {
+    UploadXhrMock.latest = this;
+  }
+}
+
+function installUploadMock(responseBody: unknown): () => UploadXhrMock | null {
+  UploadXhrMock.responseBody = responseBody;
+  UploadXhrMock.latest = null;
+  vi.stubGlobal("XMLHttpRequest", UploadXhrMock);
+  return () => UploadXhrMock.latest;
+}
+
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
@@ -258,7 +301,6 @@ describe("Sentinel-X Studio", () => {
     });
     const snapshotDigest = `sha256:${await sha256(snapshotPayload)}`;
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => extraction })
       .mockResolvedValueOnce({ ok: true, json: async () => ({ id: "artifact-1" }) })
       .mockResolvedValueOnce({
         ok: true,
@@ -437,6 +479,7 @@ describe("Sentinel-X Studio", () => {
           published_at: "2027-01-01T00:00:00Z",
         }),
       });
+      const getUploadRequest = installUploadMock(extraction);
     const createdBlobs: Blob[] = [];
     const createObjectUrl = vi.fn((blob: Blob) => {
       createdBlobs.push(blob);
@@ -458,6 +501,12 @@ describe("Sentinel-X Studio", () => {
       target: { files: [new File(['{"components":[]}'], "architecture.json", { type: "application/json" })] },
     });
 
+    expect(await screen.findByText("50% uploaded")).toBeInTheDocument();
+    const uploadRequest = getUploadRequest();
+    expect(uploadRequest?.open).toHaveBeenCalledWith("POST", "/api/artifact/extractions");
+    expect(uploadRequest?.headers.get("X-Project-Id")).toBe("demo-project");
+    expect(uploadRequest?.headers.get("X-Logical-Path")).toBe("architecture.json");
+    expect(uploadRequest?.body).toBeInstanceOf(File);
     await waitFor(() => expect(screen.getByRole("heading", {
       name: '=1+1, "formula"',
     })).toBeInTheDocument());
@@ -469,19 +518,18 @@ describe("Sentinel-X Studio", () => {
     expect(assuranceOverview).toHaveTextContent("Pending-review obligations: 1 of 1");
     expect(assuranceOverview).toHaveTextContent("Freshness across snapshots: Not tracked");
     expect(screen.getByText("Knowledge entries: SX-KNOWLEDGE-DIAG-AUTH-001")).toBeInTheDocument();
-    expect(fetchMock).toHaveBeenCalledTimes(5);
-    expect(fetchMock.mock.calls[0][0]).toBe("/api/artifact/extractions");
-    expect(fetchMock.mock.calls[0][1].body).toBeInstanceOf(File);
-    expect(fetchMock.mock.calls[3][0]).toBe("/api/reasoning/projects/demo-project/assessments");
-    expect(JSON.parse(fetchMock.mock.calls[3][1].body as string)).toEqual({ snapshot_id: "snapshot-1" });
-    expect(fetchMock.mock.calls[4][0]).toBe("/api/workspace/projects/demo-project/snapshots");
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/workspace/projects/demo-project/artifacts");
+    expect(fetchMock.mock.calls[2][0]).toBe("/api/reasoning/projects/demo-project/assessments");
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body as string)).toEqual({ snapshot_id: "snapshot-1" });
+    expect(fetchMock.mock.calls[3][0]).toBe("/api/workspace/projects/demo-project/snapshots");
     expect(screen.getByText(/component_present: TCU/i)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Compare snapshots" }));
     const snapshotDiffRegion = await screen.findByRole("region", { name: "Snapshot comparison result" });
     expect(snapshotDiffRegion).toHaveTextContent("Added facts: 1; removed facts: 0");
     expect(snapshotDiffRegion).toHaveTextContent("Assessment freshness: not tracked. Test selection: not computed.");
-    expect(fetchMock.mock.calls[5][0]).toBe("/api/workspace/projects/demo-project/snapshot-diffs");
-    expect(JSON.parse(fetchMock.mock.calls[5][1].body as string)).toEqual({
+    expect(fetchMock.mock.calls[4][0]).toBe("/api/workspace/projects/demo-project/snapshot-diffs");
+    expect(JSON.parse(fetchMock.mock.calls[4][1].body as string)).toEqual({
       base_snapshot_id: "snapshot-old",
       current_snapshot_id: "snapshot-1",
     });
@@ -494,15 +542,15 @@ describe("Sentinel-X Studio", () => {
     expect(changeImpactRegion).toHaveTextContent("finding-before — DiagnosticECU");
     expect(changeImpactRegion).toHaveTextContent("Status: planned, not run.");
     expect(changeImpactRegion).toHaveTextContent("Dependency coverage is not available.");
-    expect(fetchMock.mock.calls[6][0]).toBe("/api/reasoning/projects/demo-project/change-impact");
-    expect(JSON.parse(fetchMock.mock.calls[6][1].body as string)).toEqual({
+    expect(fetchMock.mock.calls[5][0]).toBe("/api/reasoning/projects/demo-project/change-impact");
+    expect(JSON.parse(fetchMock.mock.calls[5][1].body as string)).toEqual({
       base_snapshot_id: "snapshot-old",
       current_snapshot_id: "snapshot-1",
     });
     fireEvent.click(screen.getByRole("button", { name: "Draft AI threat proposal" }));
     expect(await screen.findByRole("region", { name: "AI proposal for finding-1" }))
       .toHaveTextContent("draft only");
-    const aiRequest = fetchMock.mock.calls[7];
+    const aiRequest = fetchMock.mock.calls[6];
     expect(aiRequest[0]).toBe("/api/ai/projects/demo-project/ai/proposals");
     expect(JSON.parse(aiRequest[1].body as string)).toMatchObject({
       kind: "threat",
@@ -520,7 +568,7 @@ describe("Sentinel-X Studio", () => {
     fireEvent.click(screen.getByRole("button", { name: "What-if: enforce authorization" }));
     expect(await screen.findByRole("region", { name: "Mitigation what-if for finding-1" }))
       .toHaveTextContent("counterfactual prediction only");
-    const whatIfRequest = fetchMock.mock.calls[8];
+    const whatIfRequest = fetchMock.mock.calls[7];
     expect(whatIfRequest[0]).toBe("/api/reasoning/projects/demo-project/what-if");
     expect(JSON.parse(whatIfRequest[1].body as string)).toEqual({
       snapshot_id: "snapshot-1",
@@ -547,7 +595,7 @@ describe("Sentinel-X Studio", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Export canonical IR" }));
     await waitFor(() => expect(downloadName).toBe("sentinelx-snapshot-snapshot-1.json"));
-    expect(fetchMock.mock.calls[9][0])
+    expect(fetchMock.mock.calls[8][0])
       .toBe("/api/workspace/projects/demo-project/snapshots/snapshot-1");
     expect(createObjectUrl).toHaveBeenCalledWith(expect.objectContaining({
       type: "application/json",
