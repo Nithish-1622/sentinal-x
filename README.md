@@ -56,6 +56,8 @@ SHA-256 digest before previewing it. The Markdown assessment export is bound
 to the current snapshot and reports actual findings, paths, obligations,
 diagnostics and limitations; simulator run observations remain in separate
 project run history and are not represented as included in that report.
+Findings, paths and obligations can also be exported as a snapshot-bound CSV;
+spreadsheet formula-leading values are neutralized in the export.
 Candidate paths also produce pending-review dual-oracle obligations; no
 reviewer identity or approval is inferred by the demo.
 The mitigation preview can temporarily assume authorization is satisfied for

@@ -10,6 +10,17 @@ async function sha256(value: string) {
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+async function readBlobText(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === "string"
+      ? resolve(reader.result)
+      : reject(new Error("Blob did not produce text."));
+    reader.onerror = () => reject(reader.error ?? new Error("Unable to read blob."));
+    reader.readAsText(blob);
+  });
+}
+
 const fixtureCapabilities = {
   provider_mode: "fixture",
   live_provider: false,
@@ -207,7 +218,7 @@ describe("Sentinel-X Studio", () => {
             target: "DiagnosticECU",
             classification: "potential_threat",
             disposition: "under_investigation",
-            title: "Potential unauthorized diagnostic access",
+            title: '=1+1, "formula"',
             risk_state: "UNKNOWN",
             evidence: ["$.connections[0]"],
             missing_evidence: ["authorization_enforced"],
@@ -225,6 +236,7 @@ describe("Sentinel-X Studio", () => {
             goal: "External access to diagnostic operations",
             status: "conditional",
             nodes: ["TCU", "DiagnosticECU"],
+            evidence: ["$.connections[0]"],
             prerequisites: [
               { predicate: "route_reachable", state: "SATISFIED" },
               { predicate: "authorization_enforced", state: "UNKNOWN" },
@@ -293,7 +305,11 @@ describe("Sentinel-X Studio", () => {
           published_at: "2027-01-01T00:00:00Z",
         }),
       });
-    const createObjectUrl = vi.fn(() => "blob:canonical-ir");
+    const createdBlobs: Blob[] = [];
+    const createObjectUrl = vi.fn((blob: Blob) => {
+      createdBlobs.push(blob);
+      return "blob:canonical-ir";
+    });
     const revokeObjectUrl = vi.fn();
     vi.stubGlobal("URL", {
       createObjectURL: createObjectUrl,
@@ -311,7 +327,7 @@ describe("Sentinel-X Studio", () => {
     });
 
     await waitFor(() => expect(screen.getByRole("heading", {
-      name: "Potential unauthorized diagnostic access",
+      name: '=1+1, "formula"',
     })).toBeInTheDocument());
     expect(screen.getByText(/authorization_enforced=UNKNOWN/)).toBeInTheDocument();
     expect(fetchMock).toHaveBeenCalledTimes(4);
@@ -363,6 +379,15 @@ describe("Sentinel-X Studio", () => {
     }));
     expect(revokeObjectUrl).toHaveBeenCalledWith("blob:canonical-ir");
 
+    fireEvent.click(screen.getByRole("button", { name: "Export assessment CSV" }));
+    await waitFor(() => expect(downloadName).toBe("sentinelx-assessment-assessment-1.csv"));
+    const csv = await readBlobText(createdBlobs[1]);
+    expect(csv).toContain('"\'=1+1, ""formula"""');
+    expect(csv).toContain('"sha256:published"');
+    expect(csv).toContain('"finding-1"');
+    expect(csv).toContain('"path-1"');
+    expect(csv).toContain('"obligation-1"');
+
     fetchMock.mockResolvedValueOnce({
       ok: true,
       json: async () => ({
@@ -378,7 +403,7 @@ describe("Sentinel-X Studio", () => {
     fireEvent.click(screen.getByRole("button", { name: "Export canonical IR" }));
     expect(await screen.findByRole("alert"))
       .toHaveTextContent("The stored snapshot payload does not match its canonical digest.");
-    expect(createObjectUrl).toHaveBeenCalledTimes(1);
+    expect(createObjectUrl).toHaveBeenCalledTimes(2);
 
     const snapshotEnvelope = {
       schema_version: "1.0",
@@ -412,7 +437,7 @@ describe("Sentinel-X Studio", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Export assurance report" }));
     await waitFor(() => expect(downloadName).toBe("sentinelx-assurance-assessment-1.md"));
-    expect(createObjectUrl).toHaveBeenNthCalledWith(2, expect.objectContaining({
+    expect(createObjectUrl).toHaveBeenNthCalledWith(3, expect.objectContaining({
       type: "text/markdown",
       size: expect.any(Number),
     }));

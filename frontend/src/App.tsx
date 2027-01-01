@@ -331,12 +331,96 @@ type AssessmentResult = {
     goal: string;
     status: string;
     nodes: string[];
+    evidence: string[];
     prerequisites: Array<{ predicate: string; state: string }>;
   }>;
   diagnostics: string[];
   coverage_flags: string[];
   search_complete: boolean;
 };
+
+function csvCell(value: string): string {
+  const safeValue = /^[\s\u0000-\u001f]*[=+\-@]/.test(value) ? `'${value}` : value;
+  return `"${safeValue.replace(/"/g, '""')}"`;
+}
+
+function createAssessmentCsv(projectId: string, snapshotId: string, assessment: AssessmentResult): string {
+  const headers = [
+    "project_id",
+    "snapshot_id",
+    "snapshot_digest",
+    "assessment_id",
+    "record_type",
+    "id",
+    "classification",
+    "disposition",
+    "status",
+    "title",
+    "target",
+    "risk_state",
+    "evidence",
+    "missing_evidence",
+    "nodes",
+    "prerequisites",
+    "adversarial_oracle",
+    "benign_oracle",
+  ];
+  const context = [projectId, snapshotId, assessment.snapshot_digest, assessment.id];
+  const rows = [
+    ...assessment.findings.map((finding) => [
+      ...context,
+      "finding",
+      finding.id,
+      finding.classification,
+      finding.disposition,
+      "",
+      finding.title,
+      finding.target,
+      finding.risk_state,
+      JSON.stringify(finding.evidence),
+      JSON.stringify(finding.missing_evidence),
+      "",
+      "",
+      "",
+      "",
+    ]),
+    ...assessment.paths.map((path) => [
+      ...context,
+      "path",
+      path.id,
+      "",
+      "",
+      path.status,
+      path.goal,
+      "",
+      "",
+      JSON.stringify(path.evidence),
+      "",
+      JSON.stringify(path.nodes),
+      JSON.stringify(path.prerequisites),
+      "",
+      "",
+    ]),
+    ...assessment.obligations.map((obligation) => [
+      ...context,
+      "obligation",
+      obligation.id,
+      "",
+      "",
+      obligation.status,
+      obligation.intended_property,
+      "",
+      "",
+      JSON.stringify(obligation.evidence),
+      "",
+      "",
+      "",
+      obligation.adversarial_oracle,
+      obligation.benign_oracle,
+    ]),
+  ];
+  return [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
+}
 
 type AiCapabilities = {
   provider_mode: "fixture" | "openai";
@@ -399,6 +483,7 @@ export default function App() {
   const [exportError, setExportError] = useState("");
   const [reportBusy, setReportBusy] = useState(false);
   const [reportError, setReportError] = useState("");
+  const [csvError, setCsvError] = useState("");
   const [variant, setVariant] = useState("missing_authorization");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -458,6 +543,7 @@ export default function App() {
     setAiExternalConsent(false);
     setWhatIfResult(null);
     setWhatIfError("");
+    setCsvError("");
     setResult(null);
     setRunHistory([]);
     setImportError("");
@@ -554,6 +640,7 @@ export default function App() {
     setAiExternalConsent(false);
     setWhatIfResult(null);
     setWhatIfError("");
+    setCsvError("");
     try {
       if (file.size === 0 || file.size > 1_000_000) {
         throw new Error("Choose a non-empty JSON artifact no larger than 1,000,000 bytes.");
@@ -785,6 +872,24 @@ export default function App() {
       setReportError(e instanceof Error ? e.message : "Unable to export the assurance report.");
     } finally {
       setReportBusy(false);
+    }
+  }
+
+  function exportAssessmentCsv() {
+    if (!snapshot || !assessment) return;
+    setCsvError("");
+    try {
+      if (assessment.snapshot_id !== snapshot.id
+          || assessment.snapshot_digest !== snapshot.canonical_digest) {
+        throw new Error("The assessment does not match the currently published snapshot.");
+      }
+      const csv = createAssessmentCsv(projectId, snapshot.id, assessment);
+      downloadBlob(
+        new Blob([csv], { type: "text/csv;charset=utf-8" }),
+        `sentinelx-assessment-${assessment.id}.csv`,
+      );
+    } catch (e) {
+      setCsvError(e instanceof Error ? e.message : "Unable to export the assessment CSV.");
     }
   }
 
@@ -1034,6 +1139,8 @@ export default function App() {
                 {reportBusy ? "Preparing assurance report..." : "Export assurance report"}
               </button>}
               {reportError && <p className="error" role="alert">{reportError}</p>}
+              {assessment && <button onClick={exportAssessmentCsv}>Export assessment CSV</button>}
+              {csvError && <p className="error" role="alert">{csvError}</p>}
             </>}
             {assessment && <section aria-label="Snapshot assurance assessment">
               <h4>Deterministic assessment</h4>
