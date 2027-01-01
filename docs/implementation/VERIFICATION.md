@@ -11,7 +11,7 @@
 | G7 Mitigation | IN_PROGRESS | `mvn -f services/java/pom.xml -pl :reasoning-service -DforkCount=0 test`; `Push-Location frontend; npm test; npm run build` | A bounded authorization assumption produces before/after paths and is explicitly counterfactual-only; persistence tests verify the baseline assessment and evidence remain unchanged. Artifact revision, build and simulator validation are not implemented. |
 | G8 Change impact | NOT_STARTED | | |
 | G9 Distribution | NOT_STARTED | | |
-| G10 UI | IN_PROGRESS | `Push-Location frontend; npm test; npm run build` | Component tests cover project workflows, upload/assessment, snapshot import/export, Markdown/printable HTML/CSV assessment exports, graph search/trust-zone filters and evidence selection, persisted run history, AI provider/proposal UX and counterfactual mitigation preview; browser E2E and full accessibility verification remain incomplete |
+| G10 UI | IN_PROGRESS | `Push-Location frontend; npm test; npm run build` | Component tests cover project workflows, upload/assessment, actual-data assurance overview, snapshot import/export, Markdown/printable HTML/CSV exports, graph search/trust-zone filters and evidence selection, persisted run history, AI provider/proposal UX and counterfactual mitigation preview; browser E2E and full accessibility verification remain incomplete |
 | G11 Research | IN_PROGRESS | `cargo test --workspace --locked` | Synthetic topology and manifest consistency is tested; independent weakness/control ground truth and comparative evaluation remain blocked |
 | G12 Security | NOT_STARTED | | |
 
@@ -43,3 +43,4 @@
 - From `frontend`: `npm test` — 7 passed; `npm run build` — TypeScript check and Vite production build passed with snapshot-bound CSV export and formula-cell neutralization.
 - From `frontend`: `npm test` — 7 passed; `npm run build` — TypeScript check and Vite production build passed with accessible graph search and trust-zone filtering.
 - From `frontend`: `npm test` — 7 passed; `npm run build` — TypeScript check and Vite production build passed with printable HTML report generation; an imported diagnostic containing `<script>` is verified escaped in exported HTML.
+- From `frontend`: `npm test` — 7 passed; `npm run build` — TypeScript check and Vite production build passed with assessment overview counts verified against finding, path, obligation, and risk-state fixture data.

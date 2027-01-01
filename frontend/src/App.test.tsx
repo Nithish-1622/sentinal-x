@@ -344,6 +344,12 @@ describe("Sentinel-X Studio", () => {
       name: '=1+1, "formula"',
     })).toBeInTheDocument());
     expect(screen.getByText(/authorization_enforced=UNKNOWN/)).toBeInTheDocument();
+    const assuranceOverview = screen.getByRole("region", { name: "Assurance overview" });
+    expect(assuranceOverview).toHaveTextContent("Candidate findings: 1");
+    expect(assuranceOverview).toHaveTextContent("UNKNOWN: 1");
+    expect(assuranceOverview).toHaveTextContent("conditional 1");
+    expect(assuranceOverview).toHaveTextContent("Pending-review obligations: 1 of 1");
+    expect(assuranceOverview).toHaveTextContent("Freshness across snapshots: Not tracked");
     expect(fetchMock).toHaveBeenCalledTimes(4);
     expect(fetchMock.mock.calls[0][0]).toBe("/api/artifact/extractions");
     expect(fetchMock.mock.calls[0][1].body).toBeInstanceOf(File);

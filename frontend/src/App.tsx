@@ -1128,6 +1128,17 @@ export default function App() {
     x: 100 + (index % 3) * 220,
     y: 60 + Math.floor(index / 3) * 130,
   }));
+  const riskStateCounts = new Map<string, number>();
+  assessment?.findings.forEach((finding) => {
+    const state = finding.risk_state || "UNKNOWN";
+    riskStateCounts.set(state, (riskStateCounts.get(state) ?? 0) + 1);
+  });
+  const pathStatusCounts = new Map<string, number>();
+  assessment?.paths.forEach((path) => {
+    pathStatusCounts.set(path.status, (pathStatusCounts.get(path.status) ?? 0) + 1);
+  });
+  const pendingReviewCount = assessment?.obligations
+    .filter((obligation) => obligation.status === "pending_review").length ?? 0;
   const allArchitectureConnections = extraction?.facts
     .filter((fact) => fact.predicate === "communicates_with") ?? [];
   const nodeById = new Map(architectureNodes.map((node) => [node.fact.subject, node]));
@@ -1289,6 +1300,24 @@ export default function App() {
               {assessment && <button onClick={exportAssessmentCsv}>Export assessment CSV</button>}
               {csvError && <p className="error" role="alert">{csvError}</p>}
             </>}
+            {assessment && <section aria-label="Assurance overview">
+              <h4>Assurance overview</h4>
+              <ul>
+                <li><strong>Candidate findings:</strong> {assessment.findings.length}</li>
+                <li><strong>Risk-state distribution:</strong> {Array.from(riskStateCounts)
+                  .sort(([left], [right]) => left.localeCompare(right))
+                  .map(([state, count]) => `${state}: ${count}`).join(", ") || "No findings"}</li>
+                <li><strong>Paths:</strong> blocked {pathStatusCounts.get("blocked") ?? 0},
+                  conditional {pathStatusCounts.get("conditional") ?? 0},
+                  supported {pathStatusCounts.get("supported") ?? 0}</li>
+                <li><strong>Pending-review obligations:</strong> {pendingReviewCount} of {assessment.obligations.length}</li>
+                <li><strong>Coverage flags:</strong> {assessment.coverage_flags.join(", ") || "None reported; not proof of full coverage"}</li>
+                <li><strong>Path search:</strong> {assessment.search_complete
+                  ? "complete within configured bounds"
+                  : "incomplete; configured search bound reached"}</li>
+                <li><strong>Freshness across snapshots:</strong> Not tracked; this is the current assessment only.</li>
+              </ul>
+            </section>}
             {assessment && <section aria-label="Snapshot assurance assessment">
               <h4>Deterministic assessment</h4>
               <p>Assessment <code>{assessment.id}</code> is bound to the published snapshot.</p>
