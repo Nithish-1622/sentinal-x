@@ -588,6 +588,7 @@ function createAssessmentCsv(projectId: string, snapshotId: string, assessment: 
     "risk_state",
     "evidence",
     "missing_evidence",
+    "knowledge_entry_ids",
     "nodes",
     "prerequisites",
     "adversarial_oracle",
@@ -607,6 +608,7 @@ function createAssessmentCsv(projectId: string, snapshotId: string, assessment: 
       finding.risk_state,
       JSON.stringify(finding.evidence),
       JSON.stringify(finding.missing_evidence),
+      JSON.stringify(finding.knowledge_entry_ids),
       "",
       "",
       "",
@@ -624,6 +626,7 @@ function createAssessmentCsv(projectId: string, snapshotId: string, assessment: 
       "",
       JSON.stringify(path.evidence),
       "",
+      "",
       JSON.stringify(path.nodes),
       JSON.stringify(path.prerequisites),
       "",
@@ -640,6 +643,7 @@ function createAssessmentCsv(projectId: string, snapshotId: string, assessment: 
       "",
       "",
       JSON.stringify(obligation.evidence),
+      "",
       "",
       "",
       "",
@@ -664,6 +668,7 @@ function createPrintableAssessmentHtml(
           risk ${htmlText(finding.risk_state)}; target ${htmlText(finding.target)}</p>
         <p>Evidence: ${htmlText(finding.evidence.join(", ") || "none")}</p>
         <p>Missing evidence: ${htmlText(finding.missing_evidence.join(", ") || "none")}</p>
+        <p>Knowledge entries: ${htmlText(finding.knowledge_entry_ids.join(", ") || "none")}</p>
       </li>`).join("")}</ul>`
     : "<p>No candidate findings were derived from the available facts.</p>";
   const paths = assessment.paths.length
@@ -1297,6 +1302,7 @@ export default function App() {
             `- Risk state: ${markdownText(finding.risk_state)}`,
             `- Evidence: ${finding.evidence.map(markdownText).join(", ") || "none"}`,
             `- Missing evidence: ${finding.missing_evidence.map(markdownText).join(", ") || "none"}`,
+            `- Knowledge entries: ${finding.knowledge_entry_ids.map(markdownText).join(", ") || "none"}`,
             "",
           );
         }

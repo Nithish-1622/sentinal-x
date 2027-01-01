@@ -561,6 +561,8 @@ describe("Sentinel-X Studio", () => {
     expect(csv).toContain('"\'=1+1, ""formula"""');
     expect(csv).toContain('"sha256:published"');
     expect(csv).toContain('"finding-1"');
+    expect(csv).toContain("knowledge_entry_ids");
+    expect(csv).toContain("SX-KNOWLEDGE-DIAG-AUTH-001");
     expect(csv).toContain('"path-1"');
     expect(csv).toContain('"obligation-1"');
 
@@ -568,6 +570,7 @@ describe("Sentinel-X Studio", () => {
     await waitFor(() => expect(downloadName).toBe("sentinelx-assurance-assessment-1.html"));
     const html = await readBlobText(createdBlobs[2]);
     expect(html).toContain("&lt;script&gt;unsafe()&lt;/script&gt;");
+    expect(html).toContain("Knowledge entries: SX-KNOWLEDGE-DIAG-AUTH-001");
     expect(html).not.toContain("<script>unsafe()</script>");
     expect(html).toContain("browser's Print command");
 
@@ -624,6 +627,8 @@ describe("Sentinel-X Studio", () => {
       type: "text/markdown",
       size: expect.any(Number),
     }));
+    expect(await readBlobText(createdBlobs[3]))
+      .toContain("- Knowledge entries: SX-KNOWLEDGE-DIAG-AUTH-001");
 
     fetchMock.mockResolvedValueOnce({
       ok: true,
