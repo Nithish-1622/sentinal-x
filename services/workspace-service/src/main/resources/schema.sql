@@ -46,9 +46,16 @@ CREATE TABLE IF NOT EXISTS approvals (
     actor VARCHAR(255) NOT NULL,
     subject_kind VARCHAR(80) NOT NULL,
     subject_digest VARCHAR(128) NOT NULL,
+    plan_digest VARCHAR(128),
+    snapshot_digest VARCHAR(128),
+    environment_digest VARCHAR(128),
     outcome VARCHAR(40) NOT NULL,
     created_at VARCHAR(40) NOT NULL
 );
+
+ALTER TABLE approvals ADD COLUMN IF NOT EXISTS plan_digest VARCHAR(128);
+ALTER TABLE approvals ADD COLUMN IF NOT EXISTS snapshot_digest VARCHAR(128);
+ALTER TABLE approvals ADD COLUMN IF NOT EXISTS environment_digest VARCHAR(128);
 
 CREATE TABLE IF NOT EXISTS project_memberships (
     project_id VARCHAR(36) NOT NULL REFERENCES projects(id),

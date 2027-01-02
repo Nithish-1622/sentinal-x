@@ -34,7 +34,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/TestRun" }
         "400": { description: Project ID or a binding digest is malformed }
-        "409": { description: Run ID conflicts with different stored evidence }
+        "409": { description: Run ID conflicts with different stored evidence, approval is missing, or approval binding is stale }
         "422": { description: The requested fixture is not allowlisted }
         "500": { description: The result could not be serialized }
         "503": { description: The validation result ledger is unavailable }
@@ -125,7 +125,7 @@ components:
         status: { type: string, const: completed }
         plan_digest: { type: string, pattern: "^sha256:[A-Fa-f0-9]{64}$" }
         approval_digest: { type: string, pattern: "^sha256:[A-Fa-f0-9]{64}$" }
-        approval_verification: { type: string, const: not_verified }
+        approval_verification: { type: string, enum: [not_verified, verified] }
         snapshot_digest: { type: string, pattern: "^sha256:[A-Fa-f0-9]{64}$" }
         environment_digest: { type: string, pattern: "^sha256:[A-Fa-f0-9]{64}$" }
         adversarial_oracle: { type: string, enum: [PASS, FAIL] }

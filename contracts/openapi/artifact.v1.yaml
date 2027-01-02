@@ -6,7 +6,7 @@ paths:
   /api/v1/extractions:
     post:
       operationId: uploadAndExtractArtifact
-      description: Stores original bytes under a project-scoped content digest and extracts supported JSON topology facts.
+      description: Stores original bytes under a project-scoped content digest and extracts supported JSON/YAML topology, Markdown requirements, C/C++ declarations, or documented ARXML4 subset facts.
       parameters:
         - name: X-Project-Id
           in: header
@@ -19,7 +19,7 @@ paths:
         - name: X-Artifact-Kind
           in: header
           required: true
-          schema: { type: string, enum: [application/json] }
+          schema: { type: string, enum: [application/json, application/yaml, text/markdown, text/x-c, text/x-c++, application/vnd.autosar.arxml] }
       requestBody:
         required: true
         content:

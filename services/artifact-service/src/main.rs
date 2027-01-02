@@ -113,11 +113,11 @@ async fn extract(
     }
 
     let kind = required_header(&headers, "x-artifact-kind")?;
-    if kind != "application/json" {
+    if !is_supported_artifact_kind(kind) {
         return Err(api_error(
             StatusCode::UNSUPPORTED_MEDIA_TYPE,
             "UNSUPPORTED_MEDIA_TYPE",
-            "Only application/json artifacts are supported",
+            "Supported kinds are application/json, application/yaml, text/markdown, text/x-c, text/x-c++, and application/vnd.autosar.arxml",
         ));
     }
 
@@ -564,19 +564,53 @@ fn extract_diagnostics(kind: &str, content: &str) -> Vec<String> {
     if content.len() > MAX_ARTIFACT_BYTES {
         return vec!["PAYLOAD_TOO_LARGE".to_string()];
     }
-    if kind != "application/json" {
-        return vec!["UNSUPPORTED_MEDIA_TYPE".to_string()];
-    }
-    if serde_json::from_str::<serde_json::Value>(content).is_err() {
-        return vec!["INVALID_JSON".to_string()];
+    match kind {
+        "application/json" => {
+            if serde_json::from_str::<serde_json::Value>(content).is_err() {
+                return vec!["INVALID_JSON".to_string()];
+            }
+        }
+        "application/yaml" => {
+            if serde_yaml::from_str::<serde_json::Value>(content).is_err() {
+                return vec!["INVALID_YAML".to_string()];
+            }
+        }
+        "text/markdown" => {
+            if content.trim().is_empty() {
+                return vec!["EMPTY_MARKDOWN".to_string()];
+            }
+        }
+        "text/x-c" | "text/x-c++" => {
+            if content.trim().is_empty() {
+                return vec!["EMPTY_SOURCE".to_string()];
+            }
+        }
+        "application/vnd.autosar.arxml" => {
+            if !content.trim_start().starts_with("<?xml")
+                && !content.trim_start().starts_with("<AUTOSAR") {
+                return vec!["INVALID_ARXML_DOCUMENT".to_string()];
+            }
+            if !content.contains("</AUTOSAR>") {
+                return vec!["UNSUPPORTED_ARXML_SUBSET".to_string()];
+            }
+        }
+        _ => return vec!["UNSUPPORTED_MEDIA_TYPE".to_string()],
     }
     Vec::new()
 }
 
 fn extract_json_facts(kind: &str, content: &str) -> Vec<ExtractedFact> {
-    if kind != "application/json" {
-        return Vec::new();
+    match kind {
+        "application/json" => extract_json_document_facts(content),
+        "application/yaml" => extract_yaml_facts(content),
+        "text/markdown" => extract_markdown_facts(content),
+        "text/x-c" | "text/x-c++" => extract_c_facts(content),
+        "application/vnd.autosar.arxml" => extract_arxml_facts(content),
+        _ => Vec::new(),
     }
+}
+
+fn extract_json_document_facts(content: &str) -> Vec<ExtractedFact> {
     let Ok(document) = serde_json::from_str::<serde_json::Value>(content) else {
         return Vec::new();
     };
@@ -661,6 +695,109 @@ fn extract_json_facts(kind: &str, content: &str) -> Vec<ExtractedFact> {
     facts
 }
 
+fn is_supported_artifact_kind(kind: &str) -> bool {
+    matches!(
+        kind,
+        "application/json"
+            | "application/yaml"
+            | "text/markdown"
+            | "text/x-c"
+            | "text/x-c++"
+            | "application/vnd.autosar.arxml"
+    )
+}
+
+fn extract_yaml_facts(content: &str) -> Vec<ExtractedFact> {
+    let Ok(document) = serde_yaml::from_str::<serde_json::Value>(content) else {
+        return Vec::new();
+    };
+    let json = serde_json::to_string(&document).unwrap_or_default();
+    extract_json_document_facts(&json)
+}
+
+fn extract_markdown_facts(content: &str) -> Vec<ExtractedFact> {
+    let mut facts = Vec::new();
+    for (line_index, line) in content.lines().enumerate() {
+        let trimmed = line.trim();
+        if let Some(title) = trimmed.strip_prefix("# ") {
+            if !title.trim().is_empty() {
+                facts.push(ExtractedFact {
+                    predicate: "requirement_declared".to_string(),
+                    subject: title.trim().to_string(),
+                    object: None,
+                    locator: format!("L{}", line_index + 1),
+                    evidence_level: "E1".to_string(),
+                    assertion_kind: "declared".to_string(),
+                    declared_value: None,
+                    truth_state: Some("UNKNOWN".to_string()),
+                });
+            }
+        }
+    }
+    facts
+}
+
+fn extract_c_facts(content: &str) -> Vec<ExtractedFact> {
+    let mut facts = Vec::new();
+    for (line_index, line) in content.lines().enumerate() {
+        let trimmed = line.trim();
+        if trimmed.is_empty()
+            || trimmed.starts_with("//")
+            || trimmed.starts_with('#')
+            || !trimmed.contains('(')
+            || !trimmed.contains(')') {
+            continue;
+        }
+        let before_params = trimmed.split('(').next().unwrap_or("").trim();
+        let Some(name) = before_params.split_whitespace().last() else {
+            continue;
+        };
+        let normalized = name.trim_matches('*');
+        if normalized.is_empty() || normalized.chars().all(|character| !character.is_ascii_alphabetic()) {
+            continue;
+        }
+        facts.push(ExtractedFact {
+            predicate: "c_function_declared".to_string(),
+            subject: normalized.to_string(),
+            object: None,
+            locator: format!("L{}", line_index + 1),
+            evidence_level: "E3".to_string(),
+            assertion_kind: "static".to_string(),
+            declared_value: None,
+            truth_state: None,
+        });
+    }
+    facts
+}
+
+fn extract_arxml_facts(content: &str) -> Vec<ExtractedFact> {
+    let mut facts = Vec::new();
+    let mut rest = content;
+    let mut index = 0;
+    while let Some(start) = rest.find("<SHORT-NAME>") {
+        rest = &rest[start + "<SHORT-NAME>".len()..];
+        let Some(end) = rest.find("</SHORT-NAME>") else {
+            break;
+        };
+        let name = rest[..end].trim();
+        if !name.is_empty() {
+            facts.push(ExtractedFact {
+                predicate: "arxml_element_declared".to_string(),
+                subject: name.to_string(),
+                object: Some("AUTOSAR_SHORT_NAME".to_string()),
+                locator: format!("$.AUTOSAR.SHORT-NAME[{index}]"),
+                evidence_level: "E1".to_string(),
+                assertion_kind: "declared".to_string(),
+                declared_value: Some(name.to_string()),
+                truth_state: Some("UNKNOWN".to_string()),
+            });
+            index += 1;
+        }
+        rest = &rest[end + "</SHORT-NAME>".len()..];
+    }
+    facts
+}
+
 async fn health() -> Json<serde_json::Value> {
     Json(serde_json::json!({"status":"live"}))
 }
@@ -690,6 +827,7 @@ async fn main() {
 mod tests {
     use super::{
         AppState, MAX_ARTIFACT_BYTES, build_app, extract, extract_diagnostics, extract_json_facts,
+        extract_markdown_facts, extract_yaml_facts,
         persist_original, propose_revision, sha256_hex, valid_logical_path, valid_project_id,
     };
     use axum::{
@@ -714,6 +852,24 @@ mod tests {
             vec!["INVALID_JSON".to_string()],
             extract_diagnostics("application/json", "{broken")
         );
+    }
+
+    #[test]
+    fn extracts_supported_yaml_components() {
+        let yaml = "components:\n  - id: TCU\n    type: ecu\n";
+        assert!(extract_diagnostics("application/yaml", yaml).is_empty());
+        let facts = extract_yaml_facts(yaml);
+        assert!(facts.iter().any(|fact| fact.subject == "TCU"
+            && fact.predicate == "component_present"));
+    }
+
+    #[test]
+    fn extracts_markdown_requirements_as_declared_evidence() {
+        let facts = extract_markdown_facts("# Authorization requirement\n");
+        assert_eq!(1, facts.len());
+        assert_eq!("requirement_declared", facts[0].predicate);
+        assert_eq!("E1", facts[0].evidence_level);
+        assert_eq!("UNKNOWN", facts[0].truth_state.as_deref().unwrap());
     }
 
     #[test]

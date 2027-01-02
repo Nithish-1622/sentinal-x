@@ -70,6 +70,9 @@ paths:
                 subject_kind: { type: string, minLength: 1, maxLength: 80 }
                 subject_digest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
                 outcome: { type: string, enum: [approved, rejected] }
+                plan_digest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
+                snapshot_digest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
+                environment_digest: { type: string, pattern: "^sha256:[a-f0-9]{64}$" }
       responses:
         "401": { description: Authenticated reviewer identity is required }
         "403": { description: Identity is not a trusted reviewer for the project }

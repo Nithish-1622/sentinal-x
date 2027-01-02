@@ -106,19 +106,7 @@ describe("Sentinel-X Studio", () => {
       domain: "automotive",
       scope: "fleet A",
     };
-    const run = {
-      run_id: "RUN-project-isolation",
-      adversarial_oracle: "PASS",
-      benign_oracle: "PASS",
-      overall: "PASS",
-      environment_profile: "logical-v1",
-      execution_kind: "synthetic_state_machine",
-      approval_verification: "not_verified",
-      trace: [],
-    };
     const fetchMock = vi.fn()
-      .mockResolvedValueOnce({ ok: true, json: async () => run })
-      .mockResolvedValueOnce({ ok: true, json: async () => [run] })
       .mockResolvedValueOnce({
         ok: true,
         json: async () => [
@@ -133,9 +121,6 @@ describe("Sentinel-X Studio", () => {
     installFetchMock(fetchMock);
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Run synthetic test" }));
-    expect(await screen.findAllByText("RUN-project-isolation")).toHaveLength(2);
-
     fireEvent.click(screen.getByRole("button", { name: "Refresh projects" }));
     await screen.findByRole("option", { name: "Customer Fleet" });
     fireEvent.change(screen.getByLabelText("Open project"), {
@@ -144,14 +129,13 @@ describe("Sentinel-X Studio", () => {
 
     expect(screen.getByText("Project / project-2")).toBeInTheDocument();
     expect(screen.getByRole("heading", { level: 2, name: "Customer Fleet" })).toBeInTheDocument();
-    expect(screen.queryByText("RUN-project-isolation")).not.toBeInTheDocument();
     expect(screen.getByText("No run executed in this view.")).toBeInTheDocument();
-    expect(fetchMock.mock.calls[2][0]).toBe("/api/workspace/projects");
+    expect(fetchMock.mock.calls[0][0]).toBe("/api/workspace/projects");
 
     fireEvent.click(screen.getByRole("button", { name: "Archive current project" }));
     expect(await screen.findByText("Project / demo-project")).toBeInTheDocument();
-    expect(fetchMock.mock.calls[3][0]).toBe("/api/workspace/projects/project-2/archive");
-    expect(fetchMock.mock.calls[3][1].method).toBe("POST");
+    expect(fetchMock.mock.calls[1][0]).toBe("/api/workspace/projects/project-2/archive");
+    expect(fetchMock.mock.calls[1][1].method).toBe("POST");
   });
 
   it("creates and opens a project from the workspace API", async () => {
@@ -746,6 +730,14 @@ describe("Sentinel-X Studio", () => {
     expect(html).not.toContain("<script>unsafe()</script>");
     expect(html).toContain("browser's Print command");
 
+    fireEvent.click(screen.getByRole("button", { name: "Export SARIF 2.1.0" }));
+    await waitFor(() => expect(downloadName)
+      .toBe("sentinelx-assessment-assessment-1.sarif.json"));
+    const sarif = JSON.parse(await readBlobText(createdBlobs[3]));
+    expect(sarif.version).toBe("2.1.0");
+    expect(sarif.runs[0].tool.driver.name).toBe("Sentinel-X");
+    expect(sarif.runs[0].properties.simulationOnly).toBe(true);
+
     fetchMock.mockResolvedValueOnce({
       ok: true,
       json: async () => ({
@@ -761,7 +753,7 @@ describe("Sentinel-X Studio", () => {
     fireEvent.click(screen.getByRole("button", { name: "Export canonical IR" }));
     expect(await screen.findByRole("alert"))
       .toHaveTextContent("The stored snapshot payload does not match its canonical digest.");
-    expect(createObjectUrl).toHaveBeenCalledTimes(3);
+    expect(createObjectUrl).toHaveBeenCalledTimes(4);
 
     const snapshotEnvelope = {
       schema_version: "1.0",
@@ -795,11 +787,11 @@ describe("Sentinel-X Studio", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Export assurance report" }));
     await waitFor(() => expect(downloadName).toBe("sentinelx-assurance-assessment-1.md"));
-    expect(createObjectUrl).toHaveBeenNthCalledWith(4, expect.objectContaining({
+    expect(createObjectUrl).toHaveBeenNthCalledWith(5, expect.objectContaining({
       type: "text/markdown",
       size: expect.any(Number),
     }));
-    expect(await readBlobText(createdBlobs[3]))
+    expect(await readBlobText(createdBlobs[4]))
       .toContain("- Knowledge entries: SX-KNOWLEDGE-DIAG-AUTH-001");
 
     fetchMock.mockResolvedValueOnce({
@@ -844,46 +836,14 @@ describe("Sentinel-X Studio", () => {
     expect(revisionRequest[1].body).toBeInstanceOf(File);
   });
 
-  it("runs only the synthetic state-machine fixture and discloses unverified approval", async () => {
-    const run = {
-      run_id: "RUN-0123456789abcdef01234567",
-      adversarial_oracle: "PASS",
-      benign_oracle: "PASS",
-      overall: "PASS",
-      environment_profile: "logical-v1",
-      execution_kind: "synthetic_state_machine",
-      approval_verification: "not_verified",
-      trace: [{
-        sequence: 1,
-        case_id: "unauthorized_protected_operation",
-        policy: "require_authorization_fixture",
-        decision: "REJECTED",
-      }],
-    };
-    const fetchMock = vi.fn()
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => run,
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        json: async () => [run],
-      });
-    installFetchMock(fetchMock);
+  it("blocks synthetic execution until an exact test plan is approved", async () => {
+    installFetchMock(vi.fn());
     render(<App />);
 
-    fireEvent.click(screen.getByRole("button", { name: "Run synthetic test" }));
-
-    await waitFor(() => expect(
-      screen.getAllByText(/approval reference: not_verified/i),
-    ).toHaveLength(2));
-    expect(screen.getByText(/unauthorized_protected_operation: REJECTED/)).toBeInTheDocument();
-    await waitFor(() => expect(screen.getAllByText(/RUN-0123456789abcdef01234567/)).toHaveLength(2));
-    const [url, options] = fetchMock.mock.calls[0];
-    expect(url).toBe("/api/validation/projects/demo-project/test-runs");
-    expect(JSON.parse(options.body as string).fixture_variant).toBe("missing_authorization");
-    expect(fetchMock.mock.calls[1][0]).toBe("/api/validation/projects/demo-project/test-runs");
-    expect(fetchMock.mock.calls[1][1]).toBeUndefined();
+    expect(screen.getByRole("button", { name: "Approve exact test plan" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Run synthetic test" })).toBeDisabled();
+    expect(screen.getByText(/Execution is blocked until the exact plan is approved/i))
+      .toBeInTheDocument();
   });
 
   it("loads persisted project run history on request", async () => {

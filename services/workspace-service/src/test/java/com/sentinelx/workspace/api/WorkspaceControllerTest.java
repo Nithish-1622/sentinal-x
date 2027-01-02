@@ -63,7 +63,10 @@ class WorkspaceControllerTest {
                     () -> controller.approve("demo-project", Map.of(
                             "subject_kind", "test_plan",
                             "subject_digest", "sha256:" + "b".repeat(64),
-                            "outcome", "approved"), authentication));
+                            "outcome", "approved",
+                            "plan_digest", "sha256:" + "c".repeat(64),
+                            "snapshot_digest", "sha256:" + "d".repeat(64),
+                            "environment_digest", "sha256:" + "e".repeat(64)), authentication));
             assertEquals(org.springframework.http.HttpStatus.FORBIDDEN, forbidden.getStatusCode());
 
             new JdbcTemplate(database).update("""
@@ -73,13 +76,44 @@ class WorkspaceControllerTest {
             var approval = controller.approve("demo-project", Map.of(
                     "subject_kind", "test_plan",
                     "subject_digest", "sha256:" + "b".repeat(64),
-                    "outcome", "approved"), authentication);
+                    "outcome", "approved",
+                    "plan_digest", "sha256:" + "c".repeat(64),
+                    "snapshot_digest", "sha256:" + "d".repeat(64),
+                    "environment_digest", "sha256:" + "e".repeat(64)), authentication);
 
             assertEquals("reviewer@example.test", approval.get("actor"));
             assertEquals("approved", approval.get("outcome"));
+            assertEquals("sha256:" + "c".repeat(64), approval.get("plan_digest"));
+            assertEquals("sha256:" + "d".repeat(64), approval.get("snapshot_digest"));
+            assertEquals("sha256:" + "e".repeat(64), approval.get("environment_digest"));
+            assertEquals("sha256:" + "b".repeat(64),
+                    controller.approval("demo-project", "sha256:" + "b".repeat(64)).get("subject_digest"));
             assertEquals(1L, new JdbcTemplate(database).queryForObject(
                     "SELECT COUNT(*) FROM approvals WHERE project_id = ?", Long.class, "demo-project"));
         });
+    }
+
+    @Test
+    void localDemoCreatesOnlyExplicitBoundApprovalWithDemoReviewerMembership() {
+        EmbeddedDatabase database = new EmbeddedDatabaseBuilder()
+                .generateUniqueName(true)
+                .setType(EmbeddedDatabaseType.H2)
+                .addScript("classpath:schema.sql")
+                .build();
+        try {
+            var controller = new WorkspaceController(new JdbcTemplate(database), true);
+            var approval = controller.approve("demo-project", Map.of(
+                    "subject_kind", "test_plan",
+                    "subject_digest", "sha256:" + "f".repeat(64),
+                    "outcome", "approved",
+                    "plan_digest", "sha256:" + "1".repeat(64),
+                    "snapshot_digest", "sha256:" + "2".repeat(64),
+                    "environment_digest", "sha256:" + "3".repeat(64)), null);
+            assertEquals("local-demo-reviewer", approval.get("actor"));
+            assertEquals("sha256:" + "1".repeat(64), approval.get("plan_digest"));
+        } finally {
+            database.shutdown();
+        }
     }
 
     @Test
