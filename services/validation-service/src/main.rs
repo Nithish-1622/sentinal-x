@@ -122,12 +122,17 @@ async fn verify_approval(
     })?;
     let outcome = approval.get("outcome").and_then(|value| value.as_str());
     let plan_digest = approval.get("plan_digest").and_then(|value| value.as_str());
-    let snapshot_digest = approval.get("snapshot_digest").and_then(|value| value.as_str());
-    let environment_digest = approval.get("environment_digest").and_then(|value| value.as_str());
+    let snapshot_digest = approval
+        .get("snapshot_digest")
+        .and_then(|value| value.as_str());
+    let environment_digest = approval
+        .get("environment_digest")
+        .and_then(|value| value.as_str());
     if outcome != Some("approved")
         || plan_digest != Some(request.plan_digest.as_str())
         || snapshot_digest != Some(request.snapshot_digest.as_str())
-        || environment_digest != Some(request.environment_digest.as_str()) {
+        || environment_digest != Some(request.environment_digest.as_str())
+    {
         return Err(api_error(
             StatusCode::CONFLICT,
             "APPROVAL_BINDING_MISMATCH",
@@ -263,11 +268,13 @@ async fn retry_run(
         .ledger
         .get(&project_id, &run_id)
         .await
-        .ok_or_else(|| api_error(
-            StatusCode::NOT_FOUND,
-            "RUN_NOT_FOUND",
-            "Test run was not found",
-        ))?;
+        .ok_or_else(|| {
+            api_error(
+                StatusCode::NOT_FOUND,
+                "RUN_NOT_FOUND",
+                "Test run was not found",
+            )
+        })?;
     let persisted = state
         .ledger
         .record(existing.clone())
@@ -439,8 +446,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        AppState, RunRequest, build_run_result, build_run_result_with_approval,
-        cancel_run, get_run, list_runs, readiness, retry_run, run, valid_sha256,
+        AppState, RunRequest, build_run_result, build_run_result_with_approval, cancel_run,
+        get_run, list_runs, readiness, retry_run, run, valid_sha256,
     };
     use crate::ledger::RunLedger;
     use axum::http::StatusCode;
@@ -589,7 +596,9 @@ mod tests {
         ));
         let path = directory.join("runs.jsonl");
         let ledger = RunLedger::open(&path).await.unwrap();
-        let state = AppState { ledger: ledger.clone() };
+        let state = AppState {
+            ledger: ledger.clone(),
+        };
         let created = run(
             axum::extract::State(state.clone()),
             Path("project-a".to_string()),

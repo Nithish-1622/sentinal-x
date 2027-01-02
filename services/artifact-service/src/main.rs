@@ -355,8 +355,10 @@ async fn approve_revision(
     Json(body): Json<serde_json::Value>,
 ) -> Result<Json<RevisionStatus>, (StatusCode, Json<ApiError>)> {
     if proposal_id.len() != 64
-        || !proposal_id.bytes().all(|byte| byte.is_ascii_digit()
-            || (b'a'..=b'f').contains(&byte)) {
+        || !proposal_id
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+    {
         return Err(api_error(
             StatusCode::BAD_REQUEST,
             "INVALID_PROPOSAL_ID",
@@ -380,7 +382,10 @@ async fn approve_revision(
         ));
     }
     let approved = body.get("outcome").and_then(|value| value.as_str()) == Some("approved");
-    let build_status = body.get("build_status").and_then(|value| value.as_str()).unwrap_or("");
+    let build_status = body
+        .get("build_status")
+        .and_then(|value| value.as_str())
+        .unwrap_or("");
     if !approved || build_status != "passed" {
         return Err(api_error(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -391,21 +396,27 @@ async fn approve_revision(
 
     let manifest_key = find_revision_manifest(&state.store_root, project_id, &proposal_id)
         .await
-        .ok_or_else(|| api_error(
-            StatusCode::NOT_FOUND,
-            "REVISION_NOT_FOUND",
-            "Revision proposal was not found in the project",
-        ))?;
-    let manifest_bytes = tokio::fs::read(&manifest_key).await.map_err(|_| api_error(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "REVISION_MANIFEST_READ_FAILED",
-        "Revision proposal manifest could not be read",
-    ))?;
-    let manifest: RevisionManifest = serde_json::from_slice(&manifest_bytes).map_err(|_| api_error(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "REVISION_MANIFEST_INVALID",
-        "Revision proposal manifest is invalid",
-    ))?;
+        .ok_or_else(|| {
+            api_error(
+                StatusCode::NOT_FOUND,
+                "REVISION_NOT_FOUND",
+                "Revision proposal was not found in the project",
+            )
+        })?;
+    let manifest_bytes = tokio::fs::read(&manifest_key).await.map_err(|_| {
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "REVISION_MANIFEST_READ_FAILED",
+            "Revision proposal manifest could not be read",
+        )
+    })?;
+    let manifest: RevisionManifest = serde_json::from_slice(&manifest_bytes).map_err(|_| {
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "REVISION_MANIFEST_INVALID",
+            "Revision proposal manifest is invalid",
+        )
+    })?;
     if manifest.project_id != project_id {
         return Err(api_error(
             StatusCode::CONFLICT,
@@ -425,16 +436,22 @@ async fn approve_revision(
         reviewer_identity: reviewer.to_string(),
     };
     let status_path = manifest_key.with_file_name("status.json");
-    let status_bytes = serde_json::to_vec(&revision_status).map_err(|_| api_error(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "REVISION_STATUS_SERIALIZATION_FAILED",
-        "Revision approval status could not be serialized",
-    ))?;
-    persist_immutable(&status_path, &status_bytes).await.map_err(|_| api_error(
-        StatusCode::CONFLICT,
-        "REVISION_ALREADY_APPROVED",
-        "Revision proposal approval status is already persisted",
-    ))?;
+    let status_bytes = serde_json::to_vec(&revision_status).map_err(|_| {
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "REVISION_STATUS_SERIALIZATION_FAILED",
+            "Revision approval status could not be serialized",
+        )
+    })?;
+    persist_immutable(&status_path, &status_bytes)
+        .await
+        .map_err(|_| {
+            api_error(
+                StatusCode::CONFLICT,
+                "REVISION_ALREADY_APPROVED",
+                "Revision proposal approval status is already persisted",
+            )
+        })?;
     Ok(Json(revision_status))
 }
 
@@ -453,34 +470,44 @@ async fn publish_revision(
     }
     let manifest_key = find_revision_manifest(&state.store_root, project_id, &proposal_id)
         .await
-        .ok_or_else(|| api_error(
-            StatusCode::NOT_FOUND,
-            "REVISION_NOT_FOUND",
-            "Revision proposal was not found",
-        ))?;
-    let manifest: RevisionManifest = serde_json::from_slice(
-        &tokio::fs::read(&manifest_key).await.map_err(|_| api_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "REVISION_MANIFEST_READ_FAILED",
-            "Revision proposal manifest could not be read",
-        ))?,
-    ).map_err(|_| api_error(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "REVISION_MANIFEST_INVALID",
-        "Revision proposal manifest is invalid",
-    ))?;
+        .ok_or_else(|| {
+            api_error(
+                StatusCode::NOT_FOUND,
+                "REVISION_NOT_FOUND",
+                "Revision proposal was not found",
+            )
+        })?;
+    let manifest: RevisionManifest =
+        serde_json::from_slice(&tokio::fs::read(&manifest_key).await.map_err(|_| {
+            api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "REVISION_MANIFEST_READ_FAILED",
+                "Revision proposal manifest could not be read",
+            )
+        })?)
+        .map_err(|_| {
+            api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "REVISION_MANIFEST_INVALID",
+                "Revision proposal manifest is invalid",
+            )
+        })?;
     let status_path = manifest_key.with_file_name("status.json");
-    let status: RevisionStatus = serde_json::from_slice(
-        &tokio::fs::read(&status_path).await.map_err(|_| api_error(
-            StatusCode::CONFLICT,
-            "REVISION_NOT_APPROVED",
-            "Revision proposal has not been approved",
-        ))?,
-    ).map_err(|_| api_error(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "REVISION_STATUS_INVALID",
-        "Revision approval status is invalid",
-    ))?;
+    let status: RevisionStatus =
+        serde_json::from_slice(&tokio::fs::read(&status_path).await.map_err(|_| {
+            api_error(
+                StatusCode::CONFLICT,
+                "REVISION_NOT_APPROVED",
+                "Revision proposal has not been approved",
+            )
+        })?)
+        .map_err(|_| {
+            api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "REVISION_STATUS_INVALID",
+                "Revision approval status is invalid",
+            )
+        })?;
     if status.approval_status != "approved" || status.build_status != "passed" {
         return Err(api_error(
             StatusCode::CONFLICT,
@@ -490,11 +517,13 @@ async fn publish_revision(
     }
 
     let revision_path = manifest_key.with_file_name(&manifest.revision_content_hash);
-    let revision_bytes = tokio::fs::read(&revision_path).await.map_err(|_| api_error(
-        StatusCode::INTERNAL_SERVER_ERROR,
-        "REVISION_READ_FAILED",
-        "Approved revision bytes could not be read",
-    ))?;
+    let revision_bytes = tokio::fs::read(&revision_path).await.map_err(|_| {
+        api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "REVISION_READ_FAILED",
+            "Approved revision bytes could not be read",
+        )
+    })?;
     if sha256_hex(&revision_bytes) != manifest.revision_content_hash {
         return Err(api_error(
             StatusCode::CONFLICT,
@@ -502,22 +531,29 @@ async fn publish_revision(
             "Stored revision bytes do not match the approved digest",
         ));
     }
-    let published_path = state.store_root
+    let published_path = state
+        .store_root
         .join("published")
         .join(project_id)
         .join(&manifest.revision_content_hash);
     if let Some(parent) = published_path.parent() {
-        tokio::fs::create_dir_all(parent).await.map_err(|_| api_error(
-            StatusCode::INTERNAL_SERVER_ERROR,
-            "REVISION_PUBLISH_PATH_FAILED",
-            "Revision publication directory could not be created",
-        ))?;
+        tokio::fs::create_dir_all(parent).await.map_err(|_| {
+            api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "REVISION_PUBLISH_PATH_FAILED",
+                "Revision publication directory could not be created",
+            )
+        })?;
     }
-    persist_immutable(&published_path, &revision_bytes).await.map_err(|_| api_error(
-        StatusCode::CONFLICT,
-        "REVISION_ALREADY_PUBLISHED",
-        "Revision bytes are already published at the immutable key",
-    ))?;
+    persist_immutable(&published_path, &revision_bytes)
+        .await
+        .map_err(|_| {
+            api_error(
+                StatusCode::CONFLICT,
+                "REVISION_ALREADY_PUBLISHED",
+                "Revision bytes are already published at the immutable key",
+            )
+        })?;
     Ok(Json(serde_json::json!({
         "proposal_id": proposal_id,
         "status": "published",
@@ -529,7 +565,11 @@ async fn publish_revision(
     })))
 }
 
-async fn find_revision_manifest(store_root: &Path, project_id: &str, proposal_id: &str) -> Option<PathBuf> {
+async fn find_revision_manifest(
+    store_root: &Path,
+    project_id: &str,
+    proposal_id: &str,
+) -> Option<PathBuf> {
     let mut found = None;
     let proposals_root = store_root.join("proposals").join(project_id);
     let mut base_dirs = match tokio::fs::read_dir(&proposals_root).await {
@@ -797,7 +837,8 @@ fn extract_diagnostics(kind: &str, content: &str) -> Vec<String> {
         }
         "application/vnd.autosar.arxml" => {
             if !content.trim_start().starts_with("<?xml")
-                && !content.trim_start().starts_with("<AUTOSAR") {
+                && !content.trim_start().starts_with("<AUTOSAR")
+            {
                 return vec!["INVALID_ARXML_DOCUMENT".to_string()];
             }
             if !content.contains("</AUTOSAR>") {
@@ -929,19 +970,19 @@ fn extract_markdown_facts(content: &str) -> Vec<ExtractedFact> {
     let mut facts = Vec::new();
     for (line_index, line) in content.lines().enumerate() {
         let trimmed = line.trim();
-        if let Some(title) = trimmed.strip_prefix("# ") {
-            if !title.trim().is_empty() {
-                facts.push(ExtractedFact {
-                    predicate: "requirement_declared".to_string(),
-                    subject: title.trim().to_string(),
-                    object: None,
-                    locator: format!("L{}", line_index + 1),
-                    evidence_level: "E1".to_string(),
-                    assertion_kind: "declared".to_string(),
-                    declared_value: None,
-                    truth_state: Some("UNKNOWN".to_string()),
-                });
-            }
+        if let Some(title) = trimmed.strip_prefix("# ")
+            && !title.trim().is_empty()
+        {
+            facts.push(ExtractedFact {
+                predicate: "requirement_declared".to_string(),
+                subject: title.trim().to_string(),
+                object: None,
+                locator: format!("L{}", line_index + 1),
+                evidence_level: "E1".to_string(),
+                assertion_kind: "declared".to_string(),
+                declared_value: None,
+                truth_state: Some("UNKNOWN".to_string()),
+            });
         }
     }
     facts
@@ -955,7 +996,8 @@ fn extract_c_facts(content: &str) -> Vec<ExtractedFact> {
             || trimmed.starts_with("//")
             || trimmed.starts_with('#')
             || !trimmed.contains('(')
-            || !trimmed.contains(')') {
+            || !trimmed.contains(')')
+        {
             continue;
         }
         let before_params = trimmed.split('(').next().unwrap_or("").trim();
@@ -963,7 +1005,11 @@ fn extract_c_facts(content: &str) -> Vec<ExtractedFact> {
             continue;
         };
         let normalized = name.trim_matches('*');
-        if normalized.is_empty() || normalized.chars().all(|character| !character.is_ascii_alphabetic()) {
+        if normalized.is_empty()
+            || normalized
+                .chars()
+                .all(|character| !character.is_ascii_alphabetic())
+        {
             continue;
         }
         facts.push(ExtractedFact {
@@ -1016,8 +1062,14 @@ fn build_app(state: AppState) -> Router {
     Router::new()
         .route("/api/v1/extractions", post(extract))
         .route("/api/v1/revisions", post(propose_revision))
-        .route("/api/v1/revisions/{proposal_id}/approve", post(approve_revision))
-        .route("/api/v1/revisions/{proposal_id}/publish", post(publish_revision))
+        .route(
+            "/api/v1/revisions/{proposal_id}/approve",
+            post(approve_revision),
+        )
+        .route(
+            "/api/v1/revisions/{proposal_id}/publish",
+            post(publish_revision),
+        )
         .route("/health/live", get(health))
         .with_state(state)
 }
@@ -1039,8 +1091,8 @@ async fn main() {
 mod tests {
     use super::{
         AppState, MAX_ARTIFACT_BYTES, build_app, extract, extract_diagnostics, extract_json_facts,
-        extract_markdown_facts, extract_yaml_facts,
-        persist_original, propose_revision, publish_revision, sha256_hex, valid_logical_path, valid_project_id,
+        extract_markdown_facts, extract_yaml_facts, persist_original, propose_revision,
+        publish_revision, sha256_hex, valid_logical_path, valid_project_id,
     };
     use axum::{
         body::{Body, Bytes, to_bytes},
@@ -1071,8 +1123,11 @@ mod tests {
         let yaml = "components:\n  - id: TCU\n    type: ecu\n";
         assert!(extract_diagnostics("application/yaml", yaml).is_empty());
         let facts = extract_yaml_facts(yaml);
-        assert!(facts.iter().any(|fact| fact.subject == "TCU"
-            && fact.predicate == "component_present"));
+        assert!(
+            facts
+                .iter()
+                .any(|fact| fact.subject == "TCU" && fact.predicate == "component_present")
+        );
     }
 
     #[test]
@@ -1372,7 +1427,9 @@ mod tests {
         headers.insert("x-base-content-hash", base_hash.parse().unwrap());
         headers.insert("x-artifact-kind", "application/json".parse().unwrap());
         let proposal = propose_revision(
-            State(AppState { store_root: store.clone() }),
+            State(AppState {
+                store_root: store.clone(),
+            }),
             headers,
             Bytes::from_static(br#"{"components":[{"id":"TCU","type":"ecu"}]}"#),
         )
@@ -1382,7 +1439,9 @@ mod tests {
         let mut publish_headers = HeaderMap::new();
         publish_headers.insert("x-project-id", "demo-project".parse().unwrap());
         let publish = publish_revision(
-            State(AppState { store_root: store.clone() }),
+            State(AppState {
+                store_root: store.clone(),
+            }),
             AxumPath(proposal.proposal_id.clone()),
             publish_headers,
         )
