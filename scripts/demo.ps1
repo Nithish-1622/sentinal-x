@@ -1,5 +1,5 @@
 $ErrorActionPreference = "Stop"
-Set-Location "K:\sentinal-x"
+Set-Location (Split-Path -Parent $PSScriptRoot)
 docker compose up --build -d
 Start-Sleep -Seconds 12
 $checks = @(

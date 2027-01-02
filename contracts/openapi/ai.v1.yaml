@@ -63,7 +63,7 @@ paths:
         "403":
           description: Explicit per-request consent is required for external processing
         "422":
-          description: Invalid request or project ID mismatch
+          description: Invalid request, project ID mismatch, or sensitive context rejected before external processing
         "502":
           description: Provider unavailable or response failed schema validation
 components:
@@ -86,7 +86,7 @@ components:
           maxLength: 128
         context:
           type: object
-          description: JSON-only, bounded assessment context; do not send raw artifacts.
+          description: JSON-only, bounded assessment context; do not send raw artifacts. Live-provider requests reject known credential-like field names.
           default: {}
         allow_external_processing:
           type: boolean
@@ -162,7 +162,7 @@ components:
         predicate: { type: string, const: authorization_enforced }
         truth_state:
           type: string
-          enum: [satisfied, unsatisfied, unknown]
+          enum: [unknown]
     ExplanationProposal:
       type: object
       additionalProperties: false

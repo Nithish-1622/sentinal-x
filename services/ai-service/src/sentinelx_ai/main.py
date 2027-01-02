@@ -1,4 +1,5 @@
 import json
+import re
 from contextlib import asynccontextmanager
 from typing import Literal, Protocol
 from uuid import uuid4
@@ -22,6 +23,19 @@ ProviderMode = Literal["fixture", "openai"]
 MAX_CONTEXT_BYTES = 16_384
 MAX_PROVIDER_OUTPUT_CHARS = 8_192
 PROMPT_VERSION = "proposal-v1"
+SENSITIVE_CONTEXT_KEY_PARTS = frozenset(
+    {
+        "password",
+        "passwd",
+        "passphrase",
+        "secret",
+        "token",
+        "credential",
+        "credentials",
+        "bearer",
+        "jwt",
+    }
+)
 
 
 class AISettings(BaseSettings):
@@ -96,7 +110,7 @@ class MitigationProposal(ProposalShape):
 
 class FactProposal(ProposalShape):
     predicate: Literal["authorization_enforced"]
-    truth_state: Literal["satisfied", "unsatisfied", "unknown"]
+    truth_state: Literal["unknown"]
 
 
 class ExplanationProposal(ProposalShape):
@@ -244,6 +258,28 @@ def validate_provider_output(kind: ProposalKind, content: str) -> ProposalShape:
         raise InvalidProviderOutputError("The provider output did not match the proposal schema.") from error
 
 
+def contains_sensitive_context_key(value: JsonValue) -> bool:
+    pending_values = [value]
+    while pending_values:
+        current_value = pending_values.pop()
+        if isinstance(current_value, dict):
+            pending_values.extend(current_value.values())
+            for key in current_value:
+                normalized_key = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", key).casefold()
+                key_parts = set(re.findall(r"[a-z0-9]+", normalized_key))
+                if (
+                    key_parts & SENSITIVE_CONTEXT_KEY_PARTS
+                    or {"api", "key"} <= key_parts
+                    or {"private", "key"} <= key_parts
+                    or {"access", "key"} <= key_parts
+                    or {"authorization", "header"} <= key_parts
+                ):
+                    return True
+        elif isinstance(current_value, list):
+            pending_values.extend(current_value)
+    return False
+
+
 def create_app(
     settings: AISettings | None = None,
     provider: ProposalProvider | None = None,
@@ -302,6 +338,14 @@ def create_app(
                 detail={
                     "code": "EXTERNAL_PROCESSING_CONSENT_REQUIRED",
                     "message": "Explicit per-request consent is required before sending context to OpenAI.",
+                },
+            )
+        if active_provider.mode == "openai" and contains_sensitive_context_key(request.context):
+            raise HTTPException(
+                status_code=422,
+                detail={
+                    "code": "SENSITIVE_CONTEXT_REJECTED",
+                    "message": "Remove known credential-like fields before requesting external processing.",
                 },
             )
         try:

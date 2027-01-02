@@ -7,6 +7,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabase;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseBuilder;
 import org.springframework.jdbc.datasource.embedded.EmbeddedDatabaseType;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
 import java.util.List;
 import java.util.Map;
@@ -23,9 +25,42 @@ class WorkspaceControllerTest {
     void refusesApprovalsUntilReviewerIdentityIsAuthenticated() {
         withController((controller, database) -> {
             var error = assertThrows(org.springframework.web.server.ResponseStatusException.class,
-                    () -> controller.approve("demo-project"));
-            assertEquals(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, error.getStatusCode());
+                    () -> controller.approve("demo-project", Map.of(
+                            "subject_kind", "test_plan",
+                            "subject_digest", "sha256:" + "a".repeat(64),
+                            "outcome", "approved"), null));
+            assertEquals(org.springframework.http.HttpStatus.UNAUTHORIZED, error.getStatusCode());
             assertEquals(0L, new JdbcTemplate(database).queryForObject(
+                    "SELECT COUNT(*) FROM approvals WHERE project_id = ?", Long.class, "demo-project"));
+        });
+    }
+
+    @Test
+    void requiresTrustedReviewerMembershipBeforeRecordingApproval() {
+        withController((controller, database) -> {
+            var authentication = new UsernamePasswordAuthenticationToken(
+                    "reviewer@example.test",
+                    "credentials",
+                    List.of(new SimpleGrantedAuthority("ROLE_REVIEWER")));
+            var forbidden = assertThrows(org.springframework.web.server.ResponseStatusException.class,
+                    () -> controller.approve("demo-project", Map.of(
+                            "subject_kind", "test_plan",
+                            "subject_digest", "sha256:" + "b".repeat(64),
+                            "outcome", "approved"), authentication));
+            assertEquals(org.springframework.http.HttpStatus.FORBIDDEN, forbidden.getStatusCode());
+
+            new JdbcTemplate(database).update("""
+                    INSERT INTO project_memberships (project_id, actor_id, role, granted_at)
+                    VALUES (?, ?, 'reviewer', ?)
+                    """, "demo-project", "reviewer@example.test", "2027-01-02T00:00:00Z");
+            var approval = controller.approve("demo-project", Map.of(
+                    "subject_kind", "test_plan",
+                    "subject_digest", "sha256:" + "b".repeat(64),
+                    "outcome", "approved"), authentication);
+
+            assertEquals("reviewer@example.test", approval.get("actor"));
+            assertEquals("approved", approval.get("outcome"));
+            assertEquals(1L, new JdbcTemplate(database).queryForObject(
                     "SELECT COUNT(*) FROM approvals WHERE project_id = ?", Long.class, "demo-project"));
         });
     }

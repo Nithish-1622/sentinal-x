@@ -14,6 +14,7 @@ import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -217,10 +218,46 @@ public class WorkspaceController {
     }
 
     @PostMapping("/projects/{projectId}/approvals")
-    public void approve(@PathVariable String projectId) {
+    public Map<String, Object> approve(@PathVariable String projectId,
+                                       @RequestBody(required = false) Map<String, Object> body,
+                                       Authentication authentication) {
         requireActiveProject(projectId);
-        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                "Approval is disabled until reviewer identity is authenticated");
+        if (authentication == null || !authentication.isAuthenticated()
+                || "anonymousUser".equals(authentication.getName())) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,
+                    "Authenticated reviewer identity is required");
+        }
+        if (body == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Approval subject, digest, and outcome are required");
+        }
+        String subjectKind = projectText(body, "subject_kind", "", 80);
+        String subjectDigest = projectText(body, "subject_digest", "", 128);
+        String outcome = projectText(body, "outcome", "", 40);
+        if (subjectKind.isBlank() || !isSha256Digest(subjectDigest)
+                || !List.of("approved", "rejected").contains(outcome)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Approval requires a valid subject, SHA-256 digest, and approved/rejected outcome");
+        }
+        Long membershipCount = jdbc.queryForObject("""
+                SELECT COUNT(*) FROM project_memberships
+                WHERE project_id = ? AND actor_id = ? AND role = 'reviewer'
+                """, Long.class, projectId, authentication.getName());
+        if (membershipCount == null || membershipCount == 0) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "The authenticated identity is not a trusted reviewer for this project");
+        }
+        String id = UUID.randomUUID().toString();
+        jdbc.update("""
+                INSERT INTO approvals (id, project_id, actor, subject_kind, subject_digest, outcome, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                id, projectId, authentication.getName(), subjectKind, subjectDigest, outcome,
+                Instant.now().toString());
+        return jdbc.queryForMap("""
+                SELECT id, project_id, actor, subject_kind, subject_digest, outcome, created_at
+                FROM approvals WHERE id = ?
+                """, id);
     }
 
     @GetMapping("/projects/{projectId}/overview")
@@ -441,5 +478,10 @@ public class WorkspaceController {
         }
         return value.chars().allMatch(character ->
                 character >= '0' && character <= '9' || character >= 'a' && character <= 'f');
+    }
+
+    private static boolean isSha256Digest(String value) {
+        return value.startsWith("sha256:")
+                && isSha256Hex(value.substring("sha256".length() + 1));
     }
 }

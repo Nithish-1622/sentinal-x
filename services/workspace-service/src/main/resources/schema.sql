@@ -49,3 +49,11 @@ CREATE TABLE IF NOT EXISTS approvals (
     outcome VARCHAR(40) NOT NULL,
     created_at VARCHAR(40) NOT NULL
 );
+
+CREATE TABLE IF NOT EXISTS project_memberships (
+    project_id VARCHAR(36) NOT NULL REFERENCES projects(id),
+    actor_id VARCHAR(255) NOT NULL,
+    role VARCHAR(50) NOT NULL,
+    granted_at VARCHAR(40) NOT NULL,
+    PRIMARY KEY (project_id, actor_id)
+);
