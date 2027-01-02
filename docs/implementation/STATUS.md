@@ -27,24 +27,24 @@ Branch: dev-R (based on origin/main at b806204)
 - Node.js: 24.11.1; npm: 11.6.2. The Node 24 major matches CI, but the exact supported patch is not selected.
 - Python: 3.13.14; `.python-version` selects 3.13 and the locked AI environment sync and tests pass on this version. The technical-spec 3.14.11 seed remains a release compatibility item.
 - uv: 0.14.0 installed and verified; it matches CI and the AI Dockerfile, and `uv sync --locked` passed. This repository pin supersedes the technical-spec seed 0.13.9.
-- Rust/Cargo: rustc/cargo 1.101.0 are verified with rustup state on `D:\rust-toolchains` and Visual Studio 2022 Build Tools under `D:\Tools\VS2022`. Repository and CI pin is 1.101.0, superseding the technical-spec seed 1.100.0.
+- Rust/Cargo: rustc/cargo 1.101.0 are verified with Rustup home at `E:\rust-toolchains\rustup`; Visual Studio 2022 Build Tools remain at `D:\Tools\VS2022`. Cargo's shared registry/cache remains under the user profile. Repository and CI pin is 1.101.0, superseding the technical-spec seed 1.100.0.
 - LLVM/Clang: not found; technical-spec candidate is 21.1.8 and is needed for native C/C++ integration work.
 - GNU Make: not found; winget GNU Make 3.81 provisioning stalled and did not register `make` on PATH. Local verification uses PowerShell scripts.
-- Docker: 29.4.3; Compose: v5.1.3. The Docker Desktop Linux engine is not running.
+- Docker: 29.4.3; Compose: v5.1.3. Docker Desktop's WSL2 engine became unavailable during image builds after an I/O error; C: currently has about 21 MB free (it reached 0 during the build). The Docker data VHDX is 29.67 GB and remains on C:. Compose PostgreSQL host access is mapped to 5433 to avoid the separate local PostgreSQL service already listening on 5432.
 - Host: Windows 11; Linux vcan requires a separate suitable Linux runner.
 
 ## Release blockers
 
 - Exact OCI image digests and full package/security scan results are not yet resolved. The frontend lockfile install audit reported zero vulnerabilities.
-- Rust/Cargo 1.101.0 is verified locally under MSVC. Docker Linux engine and Linux vcan integration remain blocked for container/native profile verification.
+- Rust/Cargo 1.101.0 is verified locally under MSVC. Docker Compose container startup and PostgreSQL integration are blocked until host storage is freed and the Docker Desktop engine is healthy; Linux vcan remains blocked on a suitable Linux runner.
 - The AI service is verified on Python 3.13.14 with uv 0.14.0 and the locked environment; Python 3.14.11 compatibility remains unverified for the release baseline.
 - Local Java verification used Oracle JDK 21.0.9 rather than CI's Temurin JDK 21; this is recorded as a toolchain parity limitation, not a local test failure.
 - GNU Make remains unprovisioned: the GNU Make 3.81 winget installer stalled and `make` is not on PATH; use PowerShell scripts for local checks. Clang 21.1.8 is only needed for native C/C++ integration work.
 - Linux vcan native execution is unavailable on this Windows host; provision a suitable isolated Linux runner/profile.
 - Research-evaluation dataset is BLOCKED: the fixture has seven ECUs and three implemented behavior variants, but no independently labeled 15–25 weakness/control cases or comparative benchmark results.
-- Docker Compose could not start because the Docker Desktop Linux engine was unavailable.
+- `docker compose config -q` passes, but the all-service image build failed with an I/O error while compiling Rust dependencies; afterward Docker Desktop returned an engine API error and no Compose containers were running. Free host storage and rerun before claiming container or PostgreSQL verification.
 - GNU Make is not installed on this Windows host; PowerShell scripts were invoked directly, so Make recipe execution remains unverified here.
-- Compose configuration validates; workspace and reasoning services use separate PostgreSQL databases in Compose and persistent H2 for standalone local runs. Database/role provisioning and live PostgreSQL integration remain unverified.
+- Compose configuration validates; workspace and reasoning services use separate PostgreSQL databases in Compose and persistent H2 for standalone local runs. The running Windows PostgreSQL service is not used by Compose; database/role provisioning and live PostgreSQL integration remain unverified.
 - Reasoning reads snapshots through the workspace API and verifies the stored payload digest before analysis. HTTP cross-service operation through Compose remains unverified because Docker is unavailable.
 - Artifact originals use the `artifact-data` Compose volume (or `data/artifacts/` for standalone runs); cleanup/retention policy and authenticated access are not implemented.
 - Live OIDC issuer/audience integration and role provisioning remain unverified; workspace now has trusted project-membership checks and a JWT resource-server configuration, with explicit local-demo and deny-without-OIDC modes. Production-grade internal service credentials remain unimplemented; Compose host ports are loopback-only.

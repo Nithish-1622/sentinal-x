@@ -1,4 +1,5 @@
 $ErrorActionPreference = "Stop"
+. "$PSScriptRoot\set-rustup-home.ps1"
 $checks = @("git", "java", "mvn", "node", "npm", "python", "uv", "docker")
 foreach ($tool in $checks) {
   if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {

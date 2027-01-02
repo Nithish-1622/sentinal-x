@@ -1,5 +1,6 @@
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)
+. "$PSScriptRoot\set-rustup-home.ps1"
 
 function Invoke-CheckedCommand([string]$File, [string[]]$Arguments) {
     & $File @Arguments

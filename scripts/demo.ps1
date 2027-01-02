@@ -1,5 +1,6 @@
 $ErrorActionPreference = "Stop"
 Set-Location (Split-Path -Parent $PSScriptRoot)
+. "$PSScriptRoot\set-rustup-home.ps1"
 
 function Test-TcpEndpoint([int]$Port) {
     try {
@@ -38,12 +39,12 @@ if ($dockerReady) {
     }
     if (-not (Test-TcpEndpoint 8083)) {
         $vcvars = "D:\Tools\VS2022\VC\Auxiliary\Build\vcvars64.bat"
-        $cmd = "call `"$vcvars`" && set RUSTUP_HOME=D:\rust-toolchains\rustup&& set CARGO_HOME=$env:USERPROFILE\.cargo&& set RUSTUP_TOOLCHAIN=1.101.0-x86_64-pc-windows-msvc&& cargo run --locked -p artifact-service"
+        $cmd = "call `"$vcvars`" && set RUSTUP_HOME=$env:RUSTUP_HOME&& set CARGO_HOME=$env:USERPROFILE\.cargo&& set RUSTUP_TOOLCHAIN=1.101.0-x86_64-pc-windows-msvc&& cargo run --locked -p artifact-service"
         Start-Process -FilePath $env:ComSpec -ArgumentList "/d","/c",$cmd -WorkingDirectory $PSScriptRoot/.. -WindowStyle Hidden | Out-Null
     }
     if (-not (Test-TcpEndpoint 8084)) {
         $vcvars = "D:\Tools\VS2022\VC\Auxiliary\Build\vcvars64.bat"
-        $cmd = "call `"$vcvars`" && set RUSTUP_HOME=D:\rust-toolchains\rustup&& set CARGO_HOME=$env:USERPROFILE\.cargo&& set RUSTUP_TOOLCHAIN=1.101.0-x86_64-pc-windows-msvc&& set WORKSPACE_SERVICE_URL=http://127.0.0.1:8081&& cargo run --locked -p validation-service"
+        $cmd = "call `"$vcvars`" && set RUSTUP_HOME=$env:RUSTUP_HOME&& set CARGO_HOME=$env:USERPROFILE\.cargo&& set RUSTUP_TOOLCHAIN=1.101.0-x86_64-pc-windows-msvc&& set WORKSPACE_SERVICE_URL=http://127.0.0.1:8081&& cargo run --locked -p validation-service"
         Start-Process -FilePath $env:ComSpec -ArgumentList "/d","/c",$cmd -WorkingDirectory $PSScriptRoot/.. -WindowStyle Hidden | Out-Null
     }
     if (-not (Test-TcpEndpoint 8085)) {
