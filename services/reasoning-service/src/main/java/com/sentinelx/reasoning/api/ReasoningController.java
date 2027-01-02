@@ -19,6 +19,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
@@ -80,6 +81,47 @@ public class ReasoningController {
         return repository.obligations(projectId);
     }
 
+    @PostMapping("/projects/{projectId}/findings/{findingId}/reviews")
+    public ReasoningRepository.FindingReview reviewFinding(
+            @PathVariable String projectId,
+            @PathVariable String findingId,
+            @RequestHeader(value = "X-Reviewer-Identity", required = false) String reviewerIdentity,
+            @Valid @RequestBody FindingReviewRequest request) {
+        if (reviewerIdentity == null || reviewerIdentity.isBlank() || reviewerIdentity.length() > 255) {
+            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,
+                    "Authenticated reviewer identity is required");
+        }
+        if (!List.of("under_investigation", "affected", "not_affected", "fixed")
+                .contains(request.disposition())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Unsupported finding disposition");
+        }
+        if (!List.of("unknown", "low", "medium", "high", "critical")
+                .contains(request.riskState())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Unsupported qualitative risk state");
+        }
+        if (request.disposition().equals("fixed") && request.riskState().equals("unknown")) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "A fixed finding requires a non-unknown risk disposition");
+        }
+        return repository.reviewFinding(
+                projectId,
+                findingId,
+                request.disposition(),
+                request.riskState(),
+                request.assignee(),
+                request.justification(),
+                reviewerIdentity.trim());
+    }
+
+    @GetMapping("/projects/{projectId}/findings/{findingId}/reviews")
+    public List<ReasoningRepository.FindingReview> findingReviews(
+            @PathVariable String projectId,
+            @PathVariable String findingId) {
+        return repository.findingReviews(projectId, findingId);
+    }
+
     @PostMapping("/projects/{projectId}/what-if")
     public WhatIfResult whatIf(
             @PathVariable String projectId, @Valid @RequestBody WhatIfRequest request) {
@@ -106,4 +148,10 @@ public class ReasoningController {
     public record AuthorizationAssumption(
             @NotBlank @Size(max = 128) String target,
             @NotBlank @Pattern(regexp = "SATISFIED|UNSATISFIED|UNKNOWN") String state) { }
+
+    public record FindingReviewRequest(
+            @Pattern(regexp = "under_investigation|affected|not_affected|fixed") String disposition,
+            @Pattern(regexp = "unknown|low|medium|high|critical") String riskState,
+            @Size(max = 255) String assignee,
+            @NotBlank @Size(max = 2000) String justification) { }
 }

@@ -226,6 +226,50 @@ paths:
       operationId: listObligations
       responses:
         "200": { description: Derived obligations and their review status; empty before analysis }
+  /api/v1/projects/{projectId}/findings/{findingId}/reviews:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string }
+      - name: findingId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: listFindingReviews
+      responses:
+        "200":
+          description: Append-only finding review history
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/FindingReview"
+    post:
+      operationId: reviewFinding
+      parameters:
+        - name: X-Reviewer-Identity
+          in: header
+          required: true
+          schema: { type: string, minLength: 1, maxLength: 255 }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FindingReviewRequest"
+      responses:
+        "200":
+          description: Appended review event
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FindingReview"
+        "400": { description: Unsupported disposition, risk state, or justification }
+        "401": { description: Reviewer identity header is missing or invalid }
+        "409": { description: Fixed disposition with unknown risk or invalid state transition }
   /api/v1/projects/{projectId}/what-if:
     parameters:
       - name: projectId
@@ -255,6 +299,45 @@ paths:
         "503": { description: Workspace snapshot service is unavailable }
 components:
   schemas:
+    FindingReviewRequest:
+      type: object
+      additionalProperties: false
+      required: [disposition, risk_state, justification]
+      properties:
+        disposition:
+          type: string
+          enum: [under_investigation, affected, not_affected, fixed]
+        risk_state:
+          type: string
+          enum: [unknown, low, medium, high, critical]
+        assignee: { type: [string, "null"], maxLength: 255 }
+        justification: { type: string, minLength: 1, maxLength: 2000 }
+    FindingReview:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - project_id
+        - finding_id
+        - disposition
+        - risk_state
+        - justification
+        - reviewer_identity
+        - created_at
+      properties:
+        id: { type: string }
+        project_id: { type: string }
+        finding_id: { type: string }
+        disposition:
+          type: string
+          enum: [under_investigation, affected, not_affected, fixed]
+        risk_state:
+          type: string
+          enum: [unknown, low, medium, high, critical]
+        assignee: { type: [string, "null"] }
+        justification: { type: string }
+        reviewer_identity: { type: string }
+        created_at: { type: string, format: date-time }
     KnowledgePack:
       type: object
       required: [pack_id, version, title, coverage, source_policy, sources, entries]

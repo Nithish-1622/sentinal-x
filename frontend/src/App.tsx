@@ -28,7 +28,19 @@ function uploadArtifact(
     request.setRequestHeader("Content-Type", "application/octet-stream");
     request.setRequestHeader("X-Project-Id", projectId);
     request.setRequestHeader("X-Logical-Path", file.name);
-    request.setRequestHeader("X-Artifact-Kind", "application/json");
+    const lowerName = file.name.toLowerCase();
+    const artifactKind = lowerName.endsWith(".yaml") || lowerName.endsWith(".yml")
+      ? "application/yaml"
+      : lowerName.endsWith(".md") || lowerName.endsWith(".markdown")
+        ? "text/markdown"
+        : lowerName.endsWith(".c") || lowerName.endsWith(".h")
+          ? "text/x-c"
+          : lowerName.endsWith(".cpp") || lowerName.endsWith(".hpp") || lowerName.endsWith(".cc")
+            ? "text/x-c++"
+            : lowerName.endsWith(".arxml")
+              ? "application/vnd.autosar.arxml"
+              : "application/json";
+    request.setRequestHeader("X-Artifact-Kind", artifactKind);
     request.upload.addEventListener("progress", (event) => {
       if (event.lengthComputable && event.total > 0) {
         onProgress(Math.min(100, Math.floor((event.loaded / event.total) * 100)));
@@ -753,6 +765,70 @@ function createAssessmentCsv(projectId: string, snapshotId: string, assessment: 
   return [headers, ...rows].map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
 }
 
+function createAssessmentSarif(
+  projectId: string,
+  snapshotId: string,
+  assessment: AssessmentResult,
+): string {
+  const rules = assessment.findings.map((finding) => ({
+    id: finding.id,
+    name: finding.title,
+    shortDescription: { text: finding.title },
+    fullDescription: {
+      text: `${finding.classification}; snapshot-derived candidate only; ${finding.missing_evidence.join("; ") || "missing evidence not listed"}`,
+    },
+    properties: {
+      sentinelxProjectId: projectId,
+      sentinelxSnapshotId: snapshotId,
+      sentinelxSnapshotDigest: assessment.snapshot_digest,
+      sentinelxClassification: finding.classification,
+      sentinelxDisposition: finding.disposition,
+      sentinelxRiskState: finding.risk_state,
+    },
+  }));
+  const results = assessment.findings.map((finding) => ({
+    ruleId: finding.id,
+    level: "warning",
+    message: {
+      text: `${finding.title}. Candidate finding only; dynamic evidence and real-vehicle observations are not established.`,
+    },
+    locations: [{
+      physicalLocation: {
+        artifactLocation: {
+          uri: `sentinel-x://${encodeURIComponent(projectId)}/${encodeURIComponent(snapshotId)}`,
+        },
+      },
+    }],
+    properties: {
+      evidence: finding.evidence,
+      missingEvidence: finding.missing_evidence,
+      knowledgeEntryIds: finding.knowledge_entry_ids,
+      riskState: finding.risk_state,
+    },
+  }));
+  return JSON.stringify({
+    $schema: "https://json.schemastore.org/sarif-2.1.0.json",
+    version: "2.1.0",
+    runs: [{
+      tool: {
+        driver: {
+          name: "Sentinel-X",
+          informationUri: "https://github.com/Nithish-1622/sentinal-x",
+          rules,
+        },
+      },
+      results,
+      properties: {
+        projectId,
+        snapshotId,
+        snapshotDigest: assessment.snapshot_digest,
+        assessmentId: assessment.id,
+        simulationOnly: true,
+      },
+    }],
+  }, null, 2) + "\n";
+}
+
 function createPrintableAssessmentHtml(
   projectId: string,
   projectName: string,
@@ -906,6 +982,11 @@ export default function App() {
   const [reportError, setReportError] = useState("");
   const [htmlReportError, setHtmlReportError] = useState("");
   const [csvError, setCsvError] = useState("");
+  const [sarifError, setSarifError] = useState("");
+  const [bundleError, setBundleError] = useState("");
+  const [approvalDigest, setApprovalDigest] = useState<string | null>(null);
+  const [approvalBusy, setApprovalBusy] = useState(false);
+  const [approvalError, setApprovalError] = useState("");
   const [variant, setVariant] = useState("missing_authorization");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -980,6 +1061,7 @@ export default function App() {
     setSnapshotDiffError("");
     setRevisionProposal(null);
     setRevisionError("");
+    setBundleError("");
     setAssessment(null);
     setSelectedArchitectureFact(null);
     setArchitectureSearch("");
@@ -990,6 +1072,10 @@ export default function App() {
     setWhatIfResult(null);
     setWhatIfError("");
     setCsvError("");
+    setSarifError("");
+    setApprovalDigest(null);
+    setApprovalError("");
+    setApprovalBusy(false);
     setHtmlReportError("");
     setResult(null);
     setRunHistory([]);
@@ -1269,6 +1355,8 @@ export default function App() {
         },
       );
       setSnapshot(published);
+      setApprovalDigest(null);
+      setApprovalError("");
       setAssessment(await postJson<AssessmentResult>(
         `/api/reasoning/projects/${encodeURIComponent(projectId)}/assessments`,
         { snapshot_id: published.id },
@@ -1555,17 +1643,140 @@ export default function App() {
     }
   }
 
+  function exportAssessmentSarif() {
+    if (!snapshot || !assessment) return;
+    setSarifError("");
+    try {
+      if (assessment.snapshot_id !== snapshot.id
+          || assessment.snapshot_digest !== snapshot.canonical_digest) {
+        throw new Error("The assessment does not match the currently published snapshot.");
+      }
+      const sarif = createAssessmentSarif(projectId, snapshot.id, assessment);
+      downloadBlob(
+        new Blob([sarif], { type: "application/sarif+json;charset=utf-8" }),
+        `sentinelx-assessment-${assessment.id}.sarif.json`,
+      );
+    } catch (e) {
+      setSarifError(e instanceof Error ? e.message : "Unable to export the SARIF report.");
+    }
+  }
+
+  function exportRevisionBundle() {
+    if (!revisionProposal) return;
+    setBundleError("");
+    try {
+      const bundle = {
+        bundle_type: "sentinelx-revised-artifact-draft",
+        bundle_version: "1.0",
+        status: "draft_only",
+        publication_status: revisionProposal.approval_status,
+        parse_status: revisionProposal.parse_status,
+        build_status: revisionProposal.build_status,
+        proposal_id: revisionProposal.proposal_id,
+        logical_path: revisionProposal.logical_path,
+        base_content_hash: revisionProposal.base_content_hash,
+        revision_content_hash: revisionProposal.revision_content_hash,
+        storage_key: revisionProposal.storage_key,
+        manifest_storage_key: revisionProposal.manifest_storage_key,
+        changed_paths: revisionProposal.changed_paths,
+        changed_paths_truncated: revisionProposal.changed_paths_truncated,
+        proposed_facts: revisionProposal.proposed_facts,
+        limitations: [
+          "This bundle contains proposed metadata only; it does not imply publication.",
+          "Build validation and simulator re-test are not included.",
+          "Original and revised artifact bytes must be downloaded separately from scoped storage.",
+        ],
+      };
+      downloadBlob(
+        new Blob([JSON.stringify(bundle, null, 2) + "\n"], {
+          type: "application/json;charset=utf-8",
+        }),
+        `sentinelx-revision-${revisionProposal.proposal_id}.json`,
+      );
+    } catch (e) {
+      setBundleError(e instanceof Error ? e.message : "Unable to export revision bundle.");
+    }
+  }
+
+  async function approveSyntheticPlan() {
+    if (!snapshot) {
+      setApprovalError("Publish a snapshot before approving a test plan.");
+      return;
+    }
+    setApprovalBusy(true);
+    setApprovalError("");
+    try {
+      const planPayload = {
+        project_id: projectId,
+        snapshot_digest: snapshot.canonical_digest,
+        fixture_variant: variant,
+        adversarial_oracle: "Unauthorized protected operation is rejected",
+        benign_oracle: "Authorized protected operation succeeds",
+        policy: "require_authorization_fixture",
+      };
+      const planDigest = await sha256(canonicalJson(planPayload));
+      const environmentDigest = await sha256(canonicalJson({
+        profile: "logical-v1",
+        execution_kind: "synthetic_state_machine",
+        transport: "no_can_traffic",
+      }));
+      const approvalDigest = await sha256(canonicalJson({
+        kind: "test_plan",
+        plan_digest: planDigest,
+        snapshot_digest: snapshot.canonical_digest,
+        environment_digest: environmentDigest,
+        outcome: "approved",
+      }));
+      await postJson<unknown>(
+        `/api/workspace/projects/${encodeURIComponent(projectId)}/approvals`,
+        {
+          subject_kind: "test_plan",
+          subject_digest: approvalDigest,
+          plan_digest: planDigest,
+          snapshot_digest: snapshot.canonical_digest,
+          environment_digest: environmentDigest,
+          outcome: "approved",
+        },
+      );
+      setApprovalDigest(approvalDigest);
+    } catch (e) {
+      setApprovalError(e instanceof Error ? e.message : "Unable to approve the synthetic test plan.");
+    } finally {
+      setApprovalBusy(false);
+    }
+  }
+
   async function runDemo() {
     setBusy(true);
     setError("");
     try {
+      if (!snapshot) {
+        throw new Error("Publish a snapshot before running the approved test.");
+      }
+      if (!approvalDigest) {
+        throw new Error("Approve the exact test plan before execution.");
+      }
+      const planPayload = {
+        project_id: projectId,
+        snapshot_digest: snapshot.canonical_digest,
+        fixture_variant: variant,
+        adversarial_oracle: "Unauthorized protected operation is rejected",
+        benign_oracle: "Authorized protected operation succeeds",
+        policy: "require_authorization_fixture",
+      };
+      const planDigest = await sha256(canonicalJson(planPayload));
+      const environmentDigest = await sha256(canonicalJson({
+        profile: "logical-v1",
+        execution_kind: "synthetic_state_machine",
+        transport: "no_can_traffic",
+      }));
       const run = await postJson<RunResult>(
         `/api/validation/projects/${encodeURIComponent(projectId)}/test-runs`,
         {
-        plan_digest: "sha256:" + "1".repeat(64),
-        approval_digest: "sha256:" + "2".repeat(64),
-        snapshot_digest: "sha256:" + "3".repeat(64),
-        environment_digest: "sha256:" + "4".repeat(64),
+        plan_digest: planDigest,
+        approval_digest: approvalDigest,
+        snapshot_digest: snapshot.canonical_digest,
+        environment_digest: environmentDigest,
         fixture_variant: variant,
         },
       );
@@ -1808,7 +2019,7 @@ export default function App() {
           <input
             id="artifact-upload"
             type="file"
-            accept=".json,application/json"
+            accept=".json,.yaml,.yml,.md,.markdown,.c,.h,.cpp,.hpp,.cc,.arxml,application/json,application/yaml,text/markdown,text/x-c,text/x-c++,application/vnd.autosar.arxml"
             multiple
             disabled={importBusy || revisionBusy}
             onChange={(event) => {
@@ -1911,6 +2122,8 @@ export default function App() {
                   {revisionProposal.changed_paths_truncated
                     && <p>Change-path list capped; additional changes are omitted.</p>}
                   <p>This draft is not approved or published. Re-review, build validation, and simulator testing are required.</p>
+                  <button onClick={exportRevisionBundle}>Export revised-artifact draft bundle</button>
+                  {bundleError && <p className="error" role="alert">{bundleError}</p>}
                 </section>}
                 </> : <p>Revision drafts are available only for a single-artifact snapshot.</p>}
               </section>
@@ -2024,6 +2237,8 @@ export default function App() {
               {htmlReportError && <p className="error" role="alert">{htmlReportError}</p>}
               {assessment && <p>Open the HTML report and use your browser's Print command to save as PDF.</p>}
               {assessment && <button onClick={exportAssessmentCsv}>Export assessment CSV</button>}
+              {assessment && <button onClick={exportAssessmentSarif}>Export SARIF 2.1.0</button>}
+              {sarifError && <p className="error" role="alert">{sarifError}</p>}
               {csvError && <p className="error" role="alert">{csvError}</p>}
             </>}
             {assessment && <section aria-label="Assurance overview">
@@ -2261,13 +2476,24 @@ export default function App() {
             <p><strong>Expected adversarial:</strong> Unauthorized request is rejected.</p>
             <p><strong>Expected benign:</strong> Authorized request succeeds.</p>
             <label>Fixture variant
-              <select value={variant} onChange={(e) => setVariant(e.target.value)}>
+              <select value={variant} onChange={(e) => {
+                setVariant(e.target.value);
+                setApprovalDigest(null);
+                setApprovalError("");
+              }}>
                 <option value="missing_authorization">Missing authorization</option>
                 <option value="block_all">Block all</option>
                 <option value="corrected">Corrected enforcement</option>
               </select>
             </label>
-            <button className="run" onClick={runDemo} disabled={busy || historyBusy}>
+            <button onClick={approveSyntheticPlan} disabled={approvalBusy || busy || !snapshot}>
+              {approvalBusy ? "Approving..." : "Approve exact test plan"}
+            </button>
+            {approvalError && <p className="error" role="alert">{approvalError}</p>}
+            {approvalDigest
+              ? <p role="status">Approved binding: <code>{approvalDigest}</code></p>
+              : <p role="status">Execution is blocked until the exact plan is approved.</p>}
+            <button className="run" onClick={runDemo} disabled={busy || historyBusy || !approvalDigest}>
               {busy ? "Running..." : "Run synthetic test"}
             </button>
           </article>

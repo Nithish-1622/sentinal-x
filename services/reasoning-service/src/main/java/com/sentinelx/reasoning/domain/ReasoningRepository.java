@@ -4,6 +4,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.UUID;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -139,6 +140,75 @@ public class ReasoningRepository {
         return payloads("reasoning_obligations", projectId);
     }
 
+    @Transactional
+    public FindingReview reviewFinding(
+            String projectId,
+            String findingId,
+            String disposition,
+            String riskState,
+            String assignee,
+            String justification,
+            String reviewerIdentity) {
+        String id = UUID.randomUUID().toString();
+        jdbc.update("""
+                INSERT INTO finding_reviews (
+                    id, project_id, finding_id, disposition, risk_state,
+                    assignee, justification, reviewer_identity, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                id, projectId, findingId, disposition, riskState,
+                assignee, justification, reviewerIdentity, Instant.now().toString());
+        return findingReview(projectId, findingId, id);
+    }
+
+    public Optional<FindingReview> latestFindingReview(String projectId, String findingId) {
+        return jdbc.query("""
+                SELECT id, project_id, finding_id, disposition, risk_state,
+                       assignee, justification, reviewer_identity, created_at
+                FROM finding_reviews
+                WHERE project_id = ? AND finding_id = ?
+                ORDER BY created_at DESC, id DESC
+                LIMIT 1
+                """,
+                (row, index) -> findingReviewRow(row),
+                projectId, findingId).stream().findFirst();
+    }
+
+    public List<FindingReview> findingReviews(String projectId, String findingId) {
+        return jdbc.query("""
+                SELECT id, project_id, finding_id, disposition, risk_state,
+                       assignee, justification, reviewer_identity, created_at
+                FROM finding_reviews
+                WHERE project_id = ? AND finding_id = ?
+                ORDER BY created_at, id
+                """,
+                (row, index) -> findingReviewRow(row),
+                projectId, findingId);
+    }
+
+    private FindingReview findingReview(String projectId, String findingId, String id) {
+        return jdbc.queryForObject("""
+                SELECT id, project_id, finding_id, disposition, risk_state,
+                       assignee, justification, reviewer_identity, created_at
+                FROM finding_reviews WHERE project_id = ? AND finding_id = ? AND id = ?
+                """,
+                (row, index) -> findingReviewRow(row),
+                projectId, findingId, id);
+    }
+
+    private FindingReview findingReviewRow(java.sql.ResultSet row) throws java.sql.SQLException {
+        return new FindingReview(
+                row.getString("id"),
+                row.getString("project_id"),
+                row.getString("finding_id"),
+                row.getString("disposition"),
+                row.getString("risk_state"),
+                row.getString("assignee"),
+                row.getString("justification"),
+                row.getString("reviewer_identity"),
+                row.getString("created_at"));
+    }
+
     private List<JsonNode> payloads(String table, String projectId) {
         return jdbc.query("""
                 SELECT payload_json FROM %s WHERE project_id = ? ORDER BY created_at, id
@@ -178,4 +248,15 @@ public class ReasoningRepository {
             String supersededBySnapshotId,
             String supersededBySnapshotDigest,
             String detectedAt) { }
+
+    public record FindingReview(
+            String id,
+            String projectId,
+            String findingId,
+            String disposition,
+            String riskState,
+            String assignee,
+            String justification,
+            String reviewerIdentity,
+            String createdAt) { }
 }

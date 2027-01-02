@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientResponseException;
+import java.util.Map;
 
 @Component
 public final class WorkspaceSnapshotClient implements SnapshotProvider {
@@ -27,15 +28,18 @@ public final class WorkspaceSnapshotClient implements SnapshotProvider {
     @Override
     public WorkspaceSnapshot fetch(String projectId, String snapshotId) {
         try {
-            var response = restClient.get()
+            Map<String, Object> response = restClient.get()
                     .uri("/api/v1/projects/{projectId}/snapshots/{snapshotId}", projectId, snapshotId)
                     .retrieve()
-                    .body(WorkspaceSnapshotResponse.class);
+                    .body(new org.springframework.core.ParameterizedTypeReference<>() { });
             if (response == null) {
                 throw new SnapshotServiceException("Workspace returned an empty snapshot response");
             }
             return new WorkspaceSnapshot(
-                    response.id(), response.projectId(), response.canonicalDigest(), response.snapshotPayload());
+                    stringValue(response, "id"),
+                    stringValue(response, "project_id"),
+                    stringValue(response, "canonical_digest"),
+                    stringValue(response, "snapshot_payload"));
         } catch (RestClientResponseException exception) {
             if (exception.getStatusCode().equals(HttpStatusCode.valueOf(404))) {
                 throw new SnapshotNotFoundException();
@@ -46,9 +50,8 @@ public final class WorkspaceSnapshotClient implements SnapshotProvider {
         }
     }
 
-    private record WorkspaceSnapshotResponse(
-            String id,
-            String projectId,
-            String canonicalDigest,
-            String snapshotPayload) { }
+    private static String stringValue(Map<String, Object> response, String key) {
+        Object value = response.get(key);
+        return value == null ? null : value.toString();
+    }
 }

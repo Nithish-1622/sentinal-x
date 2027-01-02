@@ -65,6 +65,7 @@ impl RunLedger {
 
         let mut file = tokio::fs::OpenOptions::new()
             .create(true)
+            .truncate(false)
             .read(true)
             .write(true)
             .open(&path)
@@ -222,7 +223,7 @@ fn parse_ledger(bytes: &[u8]) -> Result<Vec<RunResult>, LedgerError> {
                 "Validation ledger exceeds its configured run limit".to_string(),
             ));
         }
-        let run = serde_json::from_slice(*line).map_err(|_| {
+        let run = serde_json::from_slice(line).map_err(|_| {
             LedgerError::InvalidData(format!(
                 "Invalid validation ledger record at line {}",
                 index + 1

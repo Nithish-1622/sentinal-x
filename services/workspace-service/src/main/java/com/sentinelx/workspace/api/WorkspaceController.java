@@ -12,6 +12,8 @@ import java.util.Map;
 import java.util.TreeMap;
 import java.util.UUID;
 
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.Authentication;
@@ -32,9 +34,17 @@ public class WorkspaceController {
     private static final int MAX_DIFF_FACTS = 5_000;
     private final JdbcTemplate jdbc;
     private final ObjectMapper objectMapper = new ObjectMapper();
+    private final boolean localDemo;
 
     public WorkspaceController(JdbcTemplate jdbc) {
+        this(jdbc, false);
+    }
+
+    @Autowired
+    public WorkspaceController(JdbcTemplate jdbc,
+                               @Value("${sentinelx.local-demo:false}") boolean localDemo) {
         this.jdbc = jdbc;
+        this.localDemo = localDemo;
         jdbc.update("""
                 INSERT INTO projects (id, name, domain, scope, project_role, archived_at, created_at)
                 SELECT ?, ?, ?, ?, ?, ?, ?
@@ -42,14 +52,26 @@ public class WorkspaceController {
                 """,
                 "demo-project", "Synthetic Automotive Demo", "automotive",
                 "TCU to diagnostic ECU", "engineer", null, Instant.now().toString(), "demo-project");
+        if (localDemo) {
+            jdbc.update("""
+                    INSERT INTO project_memberships (project_id, actor_id, role, granted_at)
+                    SELECT ?, ?, 'reviewer', ?
+                    WHERE NOT EXISTS (
+                        SELECT 1 FROM project_memberships
+                        WHERE project_id = ? AND actor_id = ?
+                    )
+                    """,
+                    "demo-project", "local-demo-reviewer", Instant.now().toString(),
+                    "demo-project", "local-demo-reviewer");
+        }
     }
 
     @GetMapping("/projects")
     public List<Map<String, Object>> projects() {
-        return jdbc.queryForList("""
+        return normalizeRows(jdbc.queryForList("""
                 SELECT id, name, domain, scope, project_role AS role, archived_at
                 FROM projects ORDER BY created_at, id
-                """);
+                """));
     }
 
     @PostMapping("/projects")
@@ -67,9 +89,9 @@ public class WorkspaceController {
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 id, name, domain, scope, "engineer", null, Instant.now().toString());
-        return jdbc.queryForMap("""
+        return normalizeMap(jdbc.queryForMap("""
                 SELECT id, name, domain, scope, project_role AS role, archived_at FROM projects WHERE id = ?
-                """, id);
+                """, id));
     }
 
     @PostMapping("/projects/{projectId}/archive")
@@ -78,20 +100,20 @@ public class WorkspaceController {
         jdbc.update("""
                 UPDATE projects SET archived_at = COALESCE(archived_at, ?) WHERE id = ?
                 """, Instant.now().toString(), projectId);
-        return jdbc.queryForMap("""
+        return normalizeMap(jdbc.queryForMap("""
                 SELECT id, name, domain, scope, project_role AS role, archived_at
                 FROM projects WHERE id = ?
-                """, projectId);
+                """, projectId));
     }
 
     @GetMapping("/projects/{projectId}/artifacts")
     public List<Map<String, Object>> artifacts(@PathVariable String projectId) {
         requireProject(projectId);
-        return jdbc.queryForList("""
+        return normalizeRows(jdbc.queryForList("""
                 SELECT id, project_id, logical_path, kind, content_hash, status, created_at,
                        storage_key, byte_size
                 FROM artifacts WHERE project_id = ? ORDER BY created_at, id
-                """, projectId);
+                """, projectId));
     }
 
     @PostMapping("/projects/{projectId}/artifacts")
@@ -119,32 +141,32 @@ public class WorkspaceController {
                 id, projectId, value(body, "logical_path", "fixture.json"),
                 value(body, "kind", "application/json"), contentHash,
                 "registered", createdAt, storageKey, byteSize);
-        return jdbc.queryForMap("""
+        return normalizeMap(jdbc.queryForMap("""
                 SELECT id, project_id, logical_path, kind, content_hash, status, created_at,
                        storage_key, byte_size
                 FROM artifacts WHERE id = ?
-                """, id);
+                """, id));
     }
 
     @GetMapping("/projects/{projectId}/snapshots")
     public List<Map<String, Object>> snapshots(@PathVariable String projectId) {
         requireProject(projectId);
-        return jdbc.queryForList("""
+        return normalizeRows(jdbc.queryForList("""
                 SELECT id, project_id, schema_version, canonical_digest, coverage_flags,
                        snapshot_payload, status, published_at
                 FROM snapshots WHERE project_id = ? ORDER BY published_at, id
-                """, projectId);
+                """, projectId));
     }
 
     @GetMapping("/projects/{projectId}/snapshots/{snapshotId}")
     public Map<String, Object> snapshot(@PathVariable String projectId, @PathVariable String snapshotId) {
         requireProject(projectId);
         try {
-            return jdbc.queryForMap("""
+            return normalizeMap(jdbc.queryForMap("""
                     SELECT id, project_id, schema_version, canonical_digest, coverage_flags,
                            snapshot_payload, status, published_at
                     FROM snapshots WHERE project_id = ? AND id = ?
-                    """, projectId, snapshotId);
+                    """, projectId, snapshotId));
         } catch (org.springframework.dao.EmptyResultDataAccessException exception) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown snapshot");
         }
@@ -165,11 +187,11 @@ public class WorkspaceController {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 id, projectId, "1.0", canonicalDigest, coverageFlags, snapshotPayload, "published", publishedAt);
-        return jdbc.queryForMap("""
+        return normalizeMap(jdbc.queryForMap("""
                 SELECT id, project_id, schema_version, canonical_digest, coverage_flags,
                        snapshot_payload, status, published_at
                 FROM snapshots WHERE id = ?
-                """, id);
+                """, id));
     }
 
     @PostMapping("/projects/{projectId}/snapshot-diffs")
@@ -222,8 +244,14 @@ public class WorkspaceController {
                                        @RequestBody(required = false) Map<String, Object> body,
                                        Authentication authentication) {
         requireActiveProject(projectId);
-        if (authentication == null || !authentication.isAuthenticated()
-                || "anonymousUser".equals(authentication.getName())) {
+        String actorId = null;
+        if (authentication != null && authentication.isAuthenticated()
+                && !"anonymousUser".equals(authentication.getName())) {
+            actorId = authentication.getName();
+        } else if (localDemo) {
+            actorId = "local-demo-reviewer";
+        }
+        if (actorId == null) {
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,
                     "Authenticated reviewer identity is required");
         }
@@ -239,25 +267,116 @@ public class WorkspaceController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Approval requires a valid subject, SHA-256 digest, and approved/rejected outcome");
         }
+        String planDigest = projectText(body, "plan_digest", "", 128);
+        String snapshotDigest = projectText(body, "snapshot_digest", "", 128);
+        String environmentDigest = projectText(body, "environment_digest", "", 128);
+        if (outcome.equals("approved")
+                && (!isSha256Digest(planDigest)
+                || !isSha256Digest(snapshotDigest)
+                || !isSha256Digest(environmentDigest))) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Approved test plans require plan, snapshot, and environment SHA-256 digests");
+        }
         Long membershipCount = jdbc.queryForObject("""
                 SELECT COUNT(*) FROM project_memberships
                 WHERE project_id = ? AND actor_id = ? AND role = 'reviewer'
-                """, Long.class, projectId, authentication.getName());
+                """, Long.class, projectId, actorId);
         if (membershipCount == null || membershipCount == 0) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN,
                     "The authenticated identity is not a trusted reviewer for this project");
         }
         String id = UUID.randomUUID().toString();
         jdbc.update("""
-                INSERT INTO approvals (id, project_id, actor, subject_kind, subject_digest, outcome, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO approvals (id, project_id, actor, subject_kind, subject_digest,
+                                       plan_digest, snapshot_digest, environment_digest, outcome, created_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
-                id, projectId, authentication.getName(), subjectKind, subjectDigest, outcome,
+                id, projectId, actorId, subjectKind, subjectDigest,
+                planDigest.isBlank() ? null : planDigest,
+                snapshotDigest.isBlank() ? null : snapshotDigest,
+                environmentDigest.isBlank() ? null : environmentDigest,
+                outcome,
                 Instant.now().toString());
-        return jdbc.queryForMap("""
-                SELECT id, project_id, actor, subject_kind, subject_digest, outcome, created_at
+        return normalizeMap(jdbc.queryForMap("""
+                SELECT id, project_id, actor, subject_kind, subject_digest,
+                       plan_digest, snapshot_digest, environment_digest, outcome, created_at
                 FROM approvals WHERE id = ?
-                """, id);
+                """, id));
+    }
+
+    @GetMapping("/projects/{projectId}/memberships")
+    public List<Map<String, Object>> memberships(@PathVariable String projectId) {
+        requireProject(projectId);
+        return normalizeRows(jdbc.queryForList("""
+                SELECT project_id, actor_id, role, granted_at
+                FROM project_memberships WHERE project_id = ? ORDER BY actor_id, role
+                """, projectId));
+    }
+
+    @PostMapping("/projects/{projectId}/memberships")
+    public Map<String, Object> grantMembership(@PathVariable String projectId,
+                                                @RequestBody Map<String, Object> body,
+                                                Authentication authentication) {
+        requireActiveProject(projectId);
+        String actorId = projectText(body, "actor_id", "", 255);
+        String role = projectText(body, "role", "", 50);
+        if (actorId.isBlank() || !List.of("viewer", "engineer", "tester", "reviewer", "admin")
+                .contains(role)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Membership requires a valid actor ID and supported role");
+        }
+        boolean hasAdminAuthority = authentication != null
+                && authentication.isAuthenticated()
+                && authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
+        if (!localDemo && !hasAdminAuthority) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Only an authenticated administrator may grant project membership");
+        }
+        int updated = jdbc.update("""
+                UPDATE project_memberships SET role = ?, granted_at = ?
+                WHERE project_id = ? AND actor_id = ?
+                """, role, Instant.now().toString(), projectId, actorId);
+        if (updated == 0) {
+            jdbc.update("""
+                    INSERT INTO project_memberships (project_id, actor_id, role, granted_at)
+                    VALUES (?, ?, ?, ?)
+                    """, projectId, actorId, role, Instant.now().toString());
+        }
+        return normalizeMap(jdbc.queryForMap("""
+                SELECT project_id, actor_id, role, granted_at
+                FROM project_memberships WHERE project_id = ? AND actor_id = ?
+                """, projectId, actorId));
+    }
+
+    @GetMapping("/projects/{projectId}/approvals")
+    public List<Map<String, Object>> approvals(@PathVariable String projectId) {
+        requireProject(projectId);
+        return normalizeRows(jdbc.queryForList("""
+                SELECT id, project_id, actor, subject_kind, subject_digest,
+                       plan_digest, snapshot_digest, environment_digest, outcome, created_at
+                FROM approvals WHERE project_id = ? ORDER BY created_at, id
+                """, projectId));
+    }
+
+    @GetMapping("/projects/{projectId}/approvals/{subjectDigest}")
+    public Map<String, Object> approval(@PathVariable String projectId,
+                                        @PathVariable String subjectDigest) {
+        requireProject(projectId);
+        if (!isSha256Digest(subjectDigest)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Approval subject digest must be SHA-256");
+        }
+        try {
+            return normalizeMap(jdbc.queryForMap("""
+                    SELECT id, project_id, actor, subject_kind, subject_digest,
+                           plan_digest, snapshot_digest, environment_digest, outcome, created_at
+                    FROM approvals WHERE project_id = ? AND subject_digest = ? AND outcome = 'approved'
+                    ORDER BY created_at DESC LIMIT 1
+                    """, projectId, subjectDigest));
+        } catch (org.springframework.dao.EmptyResultDataAccessException exception) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Approved test plan not found");
+        }
     }
 
     @GetMapping("/projects/{projectId}/overview")
@@ -307,10 +426,10 @@ public class WorkspaceController {
 
     private Map<String, Object> fetchSnapshot(String projectId, String snapshotId) {
         try {
-            return jdbc.queryForMap("""
+            return normalizeMap(jdbc.queryForMap("""
                     SELECT id, project_id, canonical_digest, snapshot_payload
                     FROM snapshots WHERE project_id = ? AND id = ?
-                    """, projectId, snapshotId);
+                    """, projectId, snapshotId));
         } catch (org.springframework.dao.EmptyResultDataAccessException exception) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown project snapshot");
         }
@@ -483,5 +602,15 @@ public class WorkspaceController {
     private static boolean isSha256Digest(String value) {
         return value.startsWith("sha256:")
                 && isSha256Hex(value.substring("sha256".length() + 1));
+    }
+
+    private static List<Map<String, Object>> normalizeRows(List<Map<String, Object>> rows) {
+        return rows.stream().map(WorkspaceController::normalizeMap).toList();
+    }
+
+    private static Map<String, Object> normalizeMap(Map<String, Object> row) {
+        Map<String, Object> normalized = new HashMap<>();
+        row.forEach((key, value) -> normalized.put(key.toLowerCase(java.util.Locale.ROOT), value));
+        return normalized;
     }
 }

@@ -45,6 +45,9 @@ trusted project reviewer membership. Production OIDC deployments configure
 `sentinelx.oidc.issuer-uri` and `sentinelx.oidc.audience`; local-demo and OIDC
 modes cannot be enabled together. Without either mode, workspace APIs are
 deny-by-default.
+Synthetic test execution requires an explicit exact test-plan approval bound
+to the project, plan, snapshot, and logical-v1 environment digests. Approval
+records are rejected as stale or mismatched by the validation service.
 The demo workspace can import a JSON topology up to 1 MB. Uploaded bytes are
 stored in the project-scoped `artifact-data` volume, while extracted facts,
 artifact references and snapshot digests are recorded by the workspace service.

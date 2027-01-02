@@ -28,6 +28,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
         with:
           toolchain: 1.101.0
+          components: rustfmt, clippy
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
 
   python:
@@ -56,5 +59,26 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
-      - run: npm test
+      - run: npm test -- --pool=threads --maxWorkers=1 --no-file-parallelism
       - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e
+      - run: npm audit --audit-level=high
+
+  contracts-and-security:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Validate Compose configuration
+        run: docker compose config -q
+      - name: Verify no embedded secrets
+        run: |
+          if grep -RInE '(sk-[A-Za-z0-9]{20,}|BEGIN (RSA|EC|OPENSSH) PRIVATE KEY)' --exclude-dir=.git --exclude='*.lock' .; then
+            echo "Potential embedded secret detected"
+            exit 1
+          fi
+      - name: Verify critical fixture manifest
+        run: |
+          test "$(python3 -c 'import json; print(json.load(open("datasets/synthetic-vehicle/manifest.json"))["ecu_count"])')" = "7"

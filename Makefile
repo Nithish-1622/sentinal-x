@@ -1,4 +1,4 @@
-.PHONY: doctor bootstrap build up migrate seed test test-e2e demo benchmark verify down
+.PHONY: doctor bootstrap build up migrate seed test test-e2e demo benchmark verify backup restore down
 
 ifeq ($(OS),Windows_NT)
 POWERSHELL ?= powershell
@@ -40,6 +40,12 @@ benchmark:
 
 verify:
 	@$(POWERSHELL) -NoProfile -ExecutionPolicy Bypass -File scripts/verify.ps1
+
+backup:
+	@$(POWERSHELL) -NoProfile -ExecutionPolicy Bypass -File scripts/backup.ps1
+
+restore:
+	@$(POWERSHELL) -NoProfile -ExecutionPolicy Bypass -File scripts/restore.ps1
 
 down:
 	docker compose down

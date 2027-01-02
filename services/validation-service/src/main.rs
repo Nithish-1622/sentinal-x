@@ -50,7 +50,11 @@ async fn run(
     Path(project_id): Path<String>,
     Json(request): Json<RunRequest>,
 ) -> Result<Json<RunResult>, (StatusCode, Json<ProblemDetails>)> {
-    let result = build_run_result(&project_id, request)?;
+    let approval_verification = match verify_approval(&project_id, &request).await {
+        Ok(status) => status,
+        Err(error) => return Err(error),
+    };
+    let result = build_run_result_with_approval(&project_id, request, approval_verification)?;
     let persisted = state
         .ledger
         .record(result)
@@ -59,9 +63,97 @@ async fn run(
     Ok(Json(persisted))
 }
 
+async fn verify_approval(
+    project_id: &str,
+    request: &RunRequest,
+) -> Result<String, (StatusCode, Json<ProblemDetails>)> {
+    let Some(workspace_url) = std::env::var("WORKSPACE_SERVICE_URL")
+        .ok()
+        .filter(|value| !value.trim().is_empty())
+    else {
+        return Ok("not_verified".to_string());
+    };
+    let url = format!(
+        "{}/api/v1/projects/{}/approvals/{}",
+        workspace_url.trim_end_matches('/'),
+        project_id,
+        request.approval_digest
+    );
+    let response = reqwest::Client::builder()
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .map_err(|error| {
+            api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "APPROVAL_SERVICE_UNAVAILABLE",
+                &format!("Approval verification could not be initialized: {error}"),
+            )
+        })?
+        .get(&url)
+        .send()
+        .await
+        .map_err(|error| {
+            api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "APPROVAL_SERVICE_UNAVAILABLE",
+                &format!("Workspace approval service is unavailable: {error}"),
+            )
+        })?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            "APPROVAL_NOT_FOUND",
+            "No approved reviewer record exists for the requested approval digest",
+        ));
+    }
+    if !response.status().is_success() {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "APPROVAL_SERVICE_UNAVAILABLE",
+            "Workspace approval lookup failed",
+        ));
+    }
+    let approval: serde_json::Value = response.json().await.map_err(|error| {
+        api_error(
+            StatusCode::BAD_GATEWAY,
+            "APPROVAL_RESPONSE_INVALID",
+            &format!("Workspace returned an invalid approval record: {error}"),
+        )
+    })?;
+    let outcome = approval.get("outcome").and_then(|value| value.as_str());
+    let plan_digest = approval.get("plan_digest").and_then(|value| value.as_str());
+    let snapshot_digest = approval
+        .get("snapshot_digest")
+        .and_then(|value| value.as_str());
+    let environment_digest = approval
+        .get("environment_digest")
+        .and_then(|value| value.as_str());
+    if outcome != Some("approved")
+        || plan_digest != Some(request.plan_digest.as_str())
+        || snapshot_digest != Some(request.snapshot_digest.as_str())
+        || environment_digest != Some(request.environment_digest.as_str())
+    {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            "APPROVAL_BINDING_MISMATCH",
+            "The approval is stale or does not bind the requested plan, snapshot, and environment",
+        ));
+    }
+    Ok("verified".to_string())
+}
+
+#[cfg(test)]
 fn build_run_result(
     project_id: &str,
     request: RunRequest,
+) -> Result<RunResult, (StatusCode, Json<ProblemDetails>)> {
+    build_run_result_with_approval(project_id, request, "not_verified".to_string())
+}
+
+fn build_run_result_with_approval(
+    project_id: &str,
+    request: RunRequest,
+    approval_verification: String,
 ) -> Result<RunResult, (StatusCode, Json<ProblemDetails>)> {
     if !valid_project_id(project_id) {
         return Err(api_error(
@@ -110,7 +202,7 @@ fn build_run_result(
         status: "completed".to_string(),
         plan_digest: request.plan_digest,
         approval_digest: request.approval_digest,
-        approval_verification: "not_verified".to_string(),
+        approval_verification,
         snapshot_digest: request.snapshot_digest,
         environment_digest: request.environment_digest,
         adversarial_oracle: verdict(result.adversarial_oracle),
@@ -159,6 +251,61 @@ async fn get_run(
                 "Test run was not found",
             )
         })
+}
+
+async fn retry_run(
+    State(state): State<AppState>,
+    Path((project_id, run_id)): Path<(String, String)>,
+) -> Result<Json<RunResult>, (StatusCode, Json<ProblemDetails>)> {
+    if !valid_project_id(&project_id) {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_PROJECT_ID",
+            "Project ID must contain only ASCII letters, digits, or hyphens",
+        ));
+    }
+    let existing = state
+        .ledger
+        .get(&project_id, &run_id)
+        .await
+        .ok_or_else(|| {
+            api_error(
+                StatusCode::NOT_FOUND,
+                "RUN_NOT_FOUND",
+                "Test run was not found",
+            )
+        })?;
+    let persisted = state
+        .ledger
+        .record(existing.clone())
+        .await
+        .map_err(ledger_error_response)?;
+    Ok(Json(persisted))
+}
+
+async fn cancel_run(
+    State(state): State<AppState>,
+    Path((project_id, run_id)): Path<(String, String)>,
+) -> Result<StatusCode, (StatusCode, Json<ProblemDetails>)> {
+    if !valid_project_id(&project_id) {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_PROJECT_ID",
+            "Project ID must contain only ASCII letters, digits, or hyphens",
+        ));
+    }
+    if state.ledger.get(&project_id, &run_id).await.is_some() {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            "RUN_ALREADY_COMPLETED",
+            "Completed synthetic runs cannot be canceled",
+        ));
+    }
+    Err(api_error(
+        StatusCode::NOT_FOUND,
+        "RUN_NOT_FOUND",
+        "Test run was not found",
+    ))
 }
 
 fn verdict(value: sentinelx_simulator::OracleVerdict) -> String {
@@ -285,7 +432,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route(
             "/api/v1/projects/{project_id}/test-runs/{run_id}",
-            get(get_run),
+            get(get_run).post(retry_run).delete(cancel_run),
         )
         .route("/health/live", get(health))
         .route("/health/ready", get(readiness))
@@ -299,7 +446,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 #[cfg(test)]
 mod tests {
     use super::{
-        AppState, RunRequest, build_run_result, get_run, list_runs, readiness, run, valid_sha256,
+        AppState, RunRequest, build_run_result, build_run_result_with_approval, cancel_run,
+        get_run, list_runs, readiness, retry_run, run, valid_sha256,
     };
     use crate::ledger::RunLedger;
     use axum::http::StatusCode;
@@ -358,6 +506,17 @@ mod tests {
         assert_eq!("synthetic_state_machine", first.execution_kind);
         assert_eq!(2, first.trace.len());
         assert_eq!("unauthorized_protected_operation", first.trace[0].case_id);
+    }
+
+    #[test]
+    fn verified_approval_reference_is_bound_in_run_result() {
+        let first = build_run_result_with_approval(
+            "project-1",
+            request("corrected"),
+            "verified".to_string(),
+        )
+        .unwrap();
+        assert_eq!("verified", first.approval_verification);
     }
 
     #[test]
@@ -425,6 +584,45 @@ mod tests {
         .unwrap_err();
         assert_eq!(StatusCode::NOT_FOUND, not_found.0);
 
+        drop(ledger);
+        tokio::fs::remove_dir_all(directory).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn retry_is_idempotent_and_completed_run_cannot_be_canceled() {
+        let directory = std::env::temp_dir().join(format!(
+            "sentinelx-validation-recovery-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let path = directory.join("runs.jsonl");
+        let ledger = RunLedger::open(&path).await.unwrap();
+        let state = AppState {
+            ledger: ledger.clone(),
+        };
+        let created = run(
+            axum::extract::State(state.clone()),
+            Path("project-a".to_string()),
+            Json(request("corrected")),
+        )
+        .await
+        .unwrap()
+        .0;
+        let retried = retry_run(
+            axum::extract::State(state.clone()),
+            Path(("project-a".to_string(), created.run_id.clone())),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(created, retried);
+        let canceled = cancel_run(
+            axum::extract::State(state),
+            Path(("project-a".to_string(), created.run_id)),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(StatusCode::CONFLICT, canceled.0);
+        assert_eq!("RUN_ALREADY_COMPLETED", canceled.1.0.code);
         drop(ledger);
         tokio::fs::remove_dir_all(directory).await.unwrap();
     }
