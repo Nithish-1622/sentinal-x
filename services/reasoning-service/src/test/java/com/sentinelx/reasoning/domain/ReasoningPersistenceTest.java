@@ -47,10 +47,27 @@ class ReasoningPersistenceTest {
     @BeforeEach
     void clearPersistedResults() {
         jdbc.update("DELETE FROM snapshot_change_events");
+        jdbc.update("DELETE FROM finding_reviews");
         jdbc.update("DELETE FROM reasoning_findings");
         jdbc.update("DELETE FROM reasoning_obligations");
         jdbc.update("DELETE FROM attack_paths");
         jdbc.update("DELETE FROM assessments");
+    }
+
+    @Test
+    void findingReviewsAreAppendOnlyAndExposeLatestAndHistory() {
+        var first = repository.reviewFinding(
+                "project-1", "F-001", "under_investigation", "unknown",
+                "security-engineer", "Static evidence is incomplete", "reviewer-1");
+        var second = repository.reviewFinding(
+                "project-1", "F-001", "affected", "high",
+                "security-engineer", "Dynamic authorization evidence is now available", "reviewer-2");
+
+        assertEquals("affected", second.disposition());
+        assertEquals("high", second.riskState());
+        assertEquals("reviewer-2", second.reviewerIdentity());
+        assertEquals(second, repository.latestFindingReview("project-1", "F-001").orElseThrow());
+        assertEquals(List.of(first, second), repository.findingReviews("project-1", "F-001"));
     }
 
     @Test

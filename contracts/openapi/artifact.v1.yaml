@@ -145,3 +145,51 @@ paths:
         "415": { description: Unsupported artifact kind }
         "422": { description: Base or revised JSON is invalid }
         "500": { description: Revision bytes or manifest could not be persisted }
+  /api/v1/revisions/{proposalId}/approve:
+    parameters:
+      - name: proposalId
+        in: path
+        required: true
+        schema: { type: string, pattern: "^[a-f0-9]{64}$" }
+      - name: X-Project-Id
+        in: header
+        required: true
+        schema: { type: string }
+      - name: X-Reviewer-Identity
+        in: header
+        required: true
+        schema: { type: string, minLength: 1, maxLength: 255 }
+    post:
+      operationId: approveRevisionProposal
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [outcome, build_status]
+              properties:
+                outcome: { type: string, enum: [approved] }
+                build_status: { type: string, enum: [passed] }
+      responses:
+        "200": { description: Approved revision status persisted separately }
+        "409": { description: Proposal already approved or project mismatch }
+        "404": { description: Proposal not found }
+        "422": { description: Approval lacks required outcome/build evidence }
+  /api/v1/revisions/{proposalId}/publish:
+    parameters:
+      - name: proposalId
+        in: path
+        required: true
+        schema: { type: string, pattern: "^[a-f0-9]{64}$" }
+      - name: X-Project-Id
+        in: header
+        required: true
+        schema: { type: string }
+    post:
+      operationId: publishApprovedRevision
+      responses:
+        "200": { description: Approved revision published under a separate immutable project-scoped key }
+        "409": { description: Revision is unapproved, mismatched, or already published }
+        "404": { description: Proposal not found }

@@ -67,3 +67,18 @@ CREATE TABLE IF NOT EXISTS attack_paths (
 
 CREATE INDEX IF NOT EXISTS idx_attack_paths_project_created
     ON attack_paths (project_id, created_at, id);
+
+CREATE TABLE IF NOT EXISTS finding_reviews (
+    id VARCHAR(36) PRIMARY KEY,
+    project_id VARCHAR(128) NOT NULL,
+    finding_id VARCHAR(128) NOT NULL,
+    disposition VARCHAR(40) NOT NULL,
+    risk_state VARCHAR(40) NOT NULL,
+    assignee VARCHAR(255),
+    justification TEXT NOT NULL,
+    reviewer_identity VARCHAR(255) NOT NULL,
+    created_at VARCHAR(40) NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_finding_reviews_project_finding
+    ON finding_reviews (project_id, finding_id, created_at, id);

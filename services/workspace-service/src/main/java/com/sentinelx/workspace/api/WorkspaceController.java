@@ -304,6 +304,51 @@ public class WorkspaceController {
                 """, id));
     }
 
+    @GetMapping("/projects/{projectId}/memberships")
+    public List<Map<String, Object>> memberships(@PathVariable String projectId) {
+        requireProject(projectId);
+        return normalizeRows(jdbc.queryForList("""
+                SELECT project_id, actor_id, role, granted_at
+                FROM project_memberships WHERE project_id = ? ORDER BY actor_id, role
+                """, projectId));
+    }
+
+    @PostMapping("/projects/{projectId}/memberships")
+    public Map<String, Object> grantMembership(@PathVariable String projectId,
+                                                @RequestBody Map<String, Object> body,
+                                                Authentication authentication) {
+        requireActiveProject(projectId);
+        String actorId = projectText(body, "actor_id", "", 255);
+        String role = projectText(body, "role", "", 50);
+        if (actorId.isBlank() || !List.of("viewer", "engineer", "tester", "reviewer", "admin")
+                .contains(role)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Membership requires a valid actor ID and supported role");
+        }
+        boolean hasAdminAuthority = authentication != null
+                && authentication.isAuthenticated()
+                && authentication.getAuthorities().stream()
+                .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority()));
+        if (!localDemo && !hasAdminAuthority) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "Only an authenticated administrator may grant project membership");
+        }
+        int updated = jdbc.update("""
+                UPDATE project_memberships SET role = ?, granted_at = ?
+                WHERE project_id = ? AND actor_id = ?
+                """, role, Instant.now().toString(), projectId, actorId);
+        if (updated == 0) {
+            jdbc.update("""
+                    INSERT INTO project_memberships (project_id, actor_id, role, granted_at)
+                    VALUES (?, ?, ?, ?)
+                    """, projectId, actorId, role, Instant.now().toString());
+        }
+        return normalizeMap(jdbc.queryForMap("""
+                SELECT project_id, actor_id, role, granted_at
+                FROM project_memberships WHERE project_id = ? AND actor_id = ?
+                """, projectId, actorId));
+    }
+
     @GetMapping("/projects/{projectId}/approvals")
     public List<Map<String, Object>> approvals(@PathVariable String projectId) {
         requireProject(projectId);

@@ -248,6 +248,59 @@ async fn get_run(
         })
 }
 
+async fn retry_run(
+    State(state): State<AppState>,
+    Path((project_id, run_id)): Path<(String, String)>,
+) -> Result<Json<RunResult>, (StatusCode, Json<ProblemDetails>)> {
+    if !valid_project_id(&project_id) {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_PROJECT_ID",
+            "Project ID must contain only ASCII letters, digits, or hyphens",
+        ));
+    }
+    let existing = state
+        .ledger
+        .get(&project_id, &run_id)
+        .await
+        .ok_or_else(|| api_error(
+            StatusCode::NOT_FOUND,
+            "RUN_NOT_FOUND",
+            "Test run was not found",
+        ))?;
+    let persisted = state
+        .ledger
+        .record(existing.clone())
+        .await
+        .map_err(ledger_error_response)?;
+    Ok(Json(persisted))
+}
+
+async fn cancel_run(
+    State(state): State<AppState>,
+    Path((project_id, run_id)): Path<(String, String)>,
+) -> Result<StatusCode, (StatusCode, Json<ProblemDetails>)> {
+    if !valid_project_id(&project_id) {
+        return Err(api_error(
+            StatusCode::BAD_REQUEST,
+            "INVALID_PROJECT_ID",
+            "Project ID must contain only ASCII letters, digits, or hyphens",
+        ));
+    }
+    if state.ledger.get(&project_id, &run_id).await.is_some() {
+        return Err(api_error(
+            StatusCode::CONFLICT,
+            "RUN_ALREADY_COMPLETED",
+            "Completed synthetic runs cannot be canceled",
+        ));
+    }
+    Err(api_error(
+        StatusCode::NOT_FOUND,
+        "RUN_NOT_FOUND",
+        "Test run was not found",
+    ))
+}
+
 fn verdict(value: sentinelx_simulator::OracleVerdict) -> String {
     match value {
         sentinelx_simulator::OracleVerdict::Pass => "PASS",
@@ -372,7 +425,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         )
         .route(
             "/api/v1/projects/{project_id}/test-runs/{run_id}",
-            get(get_run),
+            get(get_run).post(retry_run).delete(cancel_run),
         )
         .route("/health/live", get(health))
         .route("/health/ready", get(readiness))
@@ -387,7 +440,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 mod tests {
     use super::{
         AppState, RunRequest, build_run_result, build_run_result_with_approval,
-        get_run, list_runs, readiness, run, valid_sha256,
+        cancel_run, get_run, list_runs, readiness, retry_run, run, valid_sha256,
     };
     use crate::ledger::RunLedger;
     use axum::http::StatusCode;
@@ -524,6 +577,43 @@ mod tests {
         .unwrap_err();
         assert_eq!(StatusCode::NOT_FOUND, not_found.0);
 
+        drop(ledger);
+        tokio::fs::remove_dir_all(directory).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn retry_is_idempotent_and_completed_run_cannot_be_canceled() {
+        let directory = std::env::temp_dir().join(format!(
+            "sentinelx-validation-recovery-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let path = directory.join("runs.jsonl");
+        let ledger = RunLedger::open(&path).await.unwrap();
+        let state = AppState { ledger: ledger.clone() };
+        let created = run(
+            axum::extract::State(state.clone()),
+            Path("project-a".to_string()),
+            Json(request("corrected")),
+        )
+        .await
+        .unwrap()
+        .0;
+        let retried = retry_run(
+            axum::extract::State(state.clone()),
+            Path(("project-a".to_string(), created.run_id.clone())),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(created, retried);
+        let canceled = cancel_run(
+            axum::extract::State(state),
+            Path(("project-a".to_string(), created.run_id)),
+        )
+        .await
+        .unwrap_err();
+        assert_eq!(StatusCode::CONFLICT, canceled.0);
+        assert_eq!("RUN_ALREADY_COMPLETED", canceled.1.0.code);
         drop(ledger);
         tokio::fs::remove_dir_all(directory).await.unwrap();
     }

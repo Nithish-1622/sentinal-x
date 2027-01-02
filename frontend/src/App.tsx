@@ -983,6 +983,7 @@ export default function App() {
   const [htmlReportError, setHtmlReportError] = useState("");
   const [csvError, setCsvError] = useState("");
   const [sarifError, setSarifError] = useState("");
+  const [bundleError, setBundleError] = useState("");
   const [approvalDigest, setApprovalDigest] = useState<string | null>(null);
   const [approvalBusy, setApprovalBusy] = useState(false);
   const [approvalError, setApprovalError] = useState("");
@@ -1060,6 +1061,7 @@ export default function App() {
     setSnapshotDiffError("");
     setRevisionProposal(null);
     setRevisionError("");
+    setBundleError("");
     setAssessment(null);
     setSelectedArchitectureFact(null);
     setArchitectureSearch("");
@@ -1659,6 +1661,43 @@ export default function App() {
     }
   }
 
+  function exportRevisionBundle() {
+    if (!revisionProposal) return;
+    setBundleError("");
+    try {
+      const bundle = {
+        bundle_type: "sentinelx-revised-artifact-draft",
+        bundle_version: "1.0",
+        status: "draft_only",
+        publication_status: revisionProposal.approval_status,
+        parse_status: revisionProposal.parse_status,
+        build_status: revisionProposal.build_status,
+        proposal_id: revisionProposal.proposal_id,
+        logical_path: revisionProposal.logical_path,
+        base_content_hash: revisionProposal.base_content_hash,
+        revision_content_hash: revisionProposal.revision_content_hash,
+        storage_key: revisionProposal.storage_key,
+        manifest_storage_key: revisionProposal.manifest_storage_key,
+        changed_paths: revisionProposal.changed_paths,
+        changed_paths_truncated: revisionProposal.changed_paths_truncated,
+        proposed_facts: revisionProposal.proposed_facts,
+        limitations: [
+          "This bundle contains proposed metadata only; it does not imply publication.",
+          "Build validation and simulator re-test are not included.",
+          "Original and revised artifact bytes must be downloaded separately from scoped storage.",
+        ],
+      };
+      downloadBlob(
+        new Blob([JSON.stringify(bundle, null, 2) + "\n"], {
+          type: "application/json;charset=utf-8",
+        }),
+        `sentinelx-revision-${revisionProposal.proposal_id}.json`,
+      );
+    } catch (e) {
+      setBundleError(e instanceof Error ? e.message : "Unable to export revision bundle.");
+    }
+  }
+
   async function approveSyntheticPlan() {
     if (!snapshot) {
       setApprovalError("Publish a snapshot before approving a test plan.");
@@ -2083,6 +2122,8 @@ export default function App() {
                   {revisionProposal.changed_paths_truncated
                     && <p>Change-path list capped; additional changes are omitted.</p>}
                   <p>This draft is not approved or published. Re-review, build validation, and simulator testing are required.</p>
+                  <button onClick={exportRevisionBundle}>Export revised-artifact draft bundle</button>
+                  {bundleError && <p className="error" role="alert">{bundleError}</p>}
                 </section>}
                 </> : <p>Revision drafts are available only for a single-artifact snapshot.</p>}
               </section>

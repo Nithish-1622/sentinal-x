@@ -70,6 +70,22 @@ paths:
               schema: { $ref: "#/components/schemas/TestRun" }
         "400": { description: Project ID is malformed }
         "404": { description: Run not found in this project }
+    post:
+      operationId: retrySyntheticTestRun
+      description: Idempotently retries a completed synthetic run by rebinding its stored immutable result.
+      responses:
+        "200":
+          description: Existing completed run result
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TestRun" }
+        "404": { description: Run not found }
+    delete:
+      operationId: cancelSyntheticTestRun
+      description: Rejects cancellation of completed immutable runs; no asynchronous queue is advertised.
+      responses:
+        "409": { description: Run already completed and cannot be canceled }
+        "404": { description: Run not found }
   /health/live:
     get:
       operationId: validationHealth

@@ -50,6 +50,32 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Project" }
         "404": { description: Project does not exist }
+  /api/v1/projects/{projectId}/memberships:
+    parameters:
+      - name: projectId
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      operationId: listProjectMemberships
+      responses:
+        "200": { description: Trusted project membership records }
+    post:
+      operationId: grantProjectMembership
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actor_id, role]
+              properties:
+                actor_id: { type: string, minLength: 1, maxLength: 255 }
+                role: { type: string, enum: [viewer, engineer, tester, reviewer, admin] }
+      responses:
+        "200": { description: Membership granted or updated }
+        "403": { description: Caller is not an authenticated administrator outside local demo }
+        "400": { description: Actor or role is invalid }
   /api/v1/projects/{projectId}/approvals:
     parameters:
       - name: projectId

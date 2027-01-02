@@ -94,6 +94,29 @@ class WorkspaceControllerTest {
     }
 
     @Test
+    void localDemoMembershipGrantIsExplicitAndReviewable() {
+        EmbeddedDatabase database = new EmbeddedDatabaseBuilder()
+                .generateUniqueName(true)
+                .setType(EmbeddedDatabaseType.H2)
+                .addScript("classpath:schema.sql")
+                .build();
+        try {
+            var controller = new WorkspaceController(new JdbcTemplate(database), true);
+            var membership = controller.grantMembership(
+                    "demo-project",
+                    Map.of("actor_id", "new-reviewer", "role", "reviewer"),
+                    null);
+            assertEquals("new-reviewer", membership.get("actor_id"));
+            assertEquals("reviewer", membership.get("role"));
+            assertEquals(1, controller.memberships("demo-project").stream()
+                    .filter(item -> "new-reviewer".equals(item.get("actor_id")))
+                    .toList().size());
+        } finally {
+            database.shutdown();
+        }
+    }
+
+    @Test
     void localDemoCreatesOnlyExplicitBoundApprovalWithDemoReviewerMembership() {
         EmbeddedDatabase database = new EmbeddedDatabaseBuilder()
                 .generateUniqueName(true)
