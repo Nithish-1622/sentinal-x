@@ -46,10 +46,10 @@ public class WorkspaceController {
 
     @GetMapping("/projects")
     public List<Map<String, Object>> projects() {
-        return jdbc.queryForList("""
+        return normalizeRows(jdbc.queryForList("""
                 SELECT id, name, domain, scope, project_role AS role, archived_at
                 FROM projects ORDER BY created_at, id
-                """);
+                """));
     }
 
     @PostMapping("/projects")
@@ -67,9 +67,9 @@ public class WorkspaceController {
                 VALUES (?, ?, ?, ?, ?, ?, ?)
                 """,
                 id, name, domain, scope, "engineer", null, Instant.now().toString());
-        return jdbc.queryForMap("""
+        return normalizeMap(jdbc.queryForMap("""
                 SELECT id, name, domain, scope, project_role AS role, archived_at FROM projects WHERE id = ?
-                """, id);
+                """, id));
     }
 
     @PostMapping("/projects/{projectId}/archive")
@@ -78,20 +78,20 @@ public class WorkspaceController {
         jdbc.update("""
                 UPDATE projects SET archived_at = COALESCE(archived_at, ?) WHERE id = ?
                 """, Instant.now().toString(), projectId);
-        return jdbc.queryForMap("""
+        return normalizeMap(jdbc.queryForMap("""
                 SELECT id, name, domain, scope, project_role AS role, archived_at
                 FROM projects WHERE id = ?
-                """, projectId);
+                """, projectId));
     }
 
     @GetMapping("/projects/{projectId}/artifacts")
     public List<Map<String, Object>> artifacts(@PathVariable String projectId) {
         requireProject(projectId);
-        return jdbc.queryForList("""
+        return normalizeRows(jdbc.queryForList("""
                 SELECT id, project_id, logical_path, kind, content_hash, status, created_at,
                        storage_key, byte_size
                 FROM artifacts WHERE project_id = ? ORDER BY created_at, id
-                """, projectId);
+                """, projectId));
     }
 
     @PostMapping("/projects/{projectId}/artifacts")
@@ -119,32 +119,32 @@ public class WorkspaceController {
                 id, projectId, value(body, "logical_path", "fixture.json"),
                 value(body, "kind", "application/json"), contentHash,
                 "registered", createdAt, storageKey, byteSize);
-        return jdbc.queryForMap("""
+        return normalizeMap(jdbc.queryForMap("""
                 SELECT id, project_id, logical_path, kind, content_hash, status, created_at,
                        storage_key, byte_size
                 FROM artifacts WHERE id = ?
-                """, id);
+                """, id));
     }
 
     @GetMapping("/projects/{projectId}/snapshots")
     public List<Map<String, Object>> snapshots(@PathVariable String projectId) {
         requireProject(projectId);
-        return jdbc.queryForList("""
+        return normalizeRows(jdbc.queryForList("""
                 SELECT id, project_id, schema_version, canonical_digest, coverage_flags,
                        snapshot_payload, status, published_at
                 FROM snapshots WHERE project_id = ? ORDER BY published_at, id
-                """, projectId);
+                """, projectId));
     }
 
     @GetMapping("/projects/{projectId}/snapshots/{snapshotId}")
     public Map<String, Object> snapshot(@PathVariable String projectId, @PathVariable String snapshotId) {
         requireProject(projectId);
         try {
-            return jdbc.queryForMap("""
+            return normalizeMap(jdbc.queryForMap("""
                     SELECT id, project_id, schema_version, canonical_digest, coverage_flags,
                            snapshot_payload, status, published_at
                     FROM snapshots WHERE project_id = ? AND id = ?
-                    """, projectId, snapshotId);
+                    """, projectId, snapshotId));
         } catch (org.springframework.dao.EmptyResultDataAccessException exception) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown snapshot");
         }
@@ -165,11 +165,11 @@ public class WorkspaceController {
                 VALUES (?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 id, projectId, "1.0", canonicalDigest, coverageFlags, snapshotPayload, "published", publishedAt);
-        return jdbc.queryForMap("""
+        return normalizeMap(jdbc.queryForMap("""
                 SELECT id, project_id, schema_version, canonical_digest, coverage_flags,
                        snapshot_payload, status, published_at
                 FROM snapshots WHERE id = ?
-                """, id);
+                """, id));
     }
 
     @PostMapping("/projects/{projectId}/snapshot-diffs")
@@ -307,10 +307,10 @@ public class WorkspaceController {
 
     private Map<String, Object> fetchSnapshot(String projectId, String snapshotId) {
         try {
-            return jdbc.queryForMap("""
+            return normalizeMap(jdbc.queryForMap("""
                     SELECT id, project_id, canonical_digest, snapshot_payload
                     FROM snapshots WHERE project_id = ? AND id = ?
-                    """, projectId, snapshotId);
+                    """, projectId, snapshotId));
         } catch (org.springframework.dao.EmptyResultDataAccessException exception) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Unknown project snapshot");
         }
@@ -483,5 +483,15 @@ public class WorkspaceController {
     private static boolean isSha256Digest(String value) {
         return value.startsWith("sha256:")
                 && isSha256Hex(value.substring("sha256".length() + 1));
+    }
+
+    private static List<Map<String, Object>> normalizeRows(List<Map<String, Object>> rows) {
+        return rows.stream().map(WorkspaceController::normalizeMap).toList();
+    }
+
+    private static Map<String, Object> normalizeMap(Map<String, Object> row) {
+        Map<String, Object> normalized = new HashMap<>();
+        row.forEach((key, value) -> normalized.put(key.toLowerCase(java.util.Locale.ROOT), value));
+        return normalized;
     }
 }

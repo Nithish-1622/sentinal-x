@@ -16,6 +16,23 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class WorkspaceControllerTest {
     @Test
+    void workspaceApiRowsUseContractLowercaseKeys() {
+        withController((controller, database) -> {
+            var project = controller.projects().getFirst();
+            assertTrue(project.containsKey("id"));
+            assertFalse(project.containsKey("ID"));
+
+            var snapshot = controller.publishSnapshot("demo-project", Map.of(
+                    "facts", List.of(),
+                    "coverage_flags", List.of()));
+            assertTrue(snapshot.containsKey("id"));
+            assertTrue(snapshot.containsKey("project_id"));
+            assertTrue(snapshot.containsKey("canonical_digest"));
+            assertFalse(snapshot.containsKey("CANONICAL_DIGEST"));
+        });
+    }
+
+    @Test
     void listsDemoProject() {
         withController((controller, database) ->
                 assertEquals("demo-project", controller.projects().getFirst().get("id")));
