@@ -11,7 +11,7 @@ services:
       REASONING_DB: ${REASONING_DB:-sentinelx_reasoning}
       REASONING_DB_USER: ${REASONING_DB_USER:-sentinelx_reasoning}
       REASONING_DB_PASSWORD: ${REASONING_DB_PASSWORD:-change-me-reasoning-local-only}
-    ports: ["127.0.0.1:5432:5432"]
+    ports: ["127.0.0.1:5433:5432"]
     volumes:
       - postgres-data:/var/lib/postgresql
       - ./scripts/postgres-provision.sh:/docker-entrypoint-initdb.d/10-provision-service-databases.sh:ro

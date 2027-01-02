@@ -122,7 +122,7 @@ Service ports:
 - Artifact: `8083`
 - Validation: `8084`
 - AI fixture: `8085`
-- PostgreSQL: `5432`
+- PostgreSQL host access: `5433` (container port `5432`)
 - RabbitMQ AMQP: `5672`, management `15672`
 
 ## Required commands
