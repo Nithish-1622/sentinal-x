@@ -1,4 +1,4 @@
-.PHONY: doctor bootstrap build up migrate seed test test-e2e demo benchmark verify backup restore down
+.PHONY: doctor bootstrap build up migrate seed test test-e2e demo benchmark verify backup restore backup-restore-check down
 
 ifeq ($(OS),Windows_NT)
 POWERSHELL ?= powershell
@@ -45,7 +45,15 @@ backup:
 	@$(POWERSHELL) -NoProfile -ExecutionPolicy Bypass -File scripts/backup.ps1
 
 restore:
-	@$(POWERSHELL) -NoProfile -ExecutionPolicy Bypass -File scripts/restore.ps1
+ifeq ($(strip $(BACKUP_DIRECTORY)),)
+	@echo "Set BACKUP_DIRECTORY to an existing backup folder."
+	@exit 2
+else
+	@$(POWERSHELL) -NoProfile -ExecutionPolicy Bypass -File scripts/restore.ps1 -BackupDirectory "$(BACKUP_DIRECTORY)"
+endif
+
+backup-restore-check:
+	@$(POWERSHELL) -NoProfile -ExecutionPolicy Bypass -File scripts/backup-restore-check.ps1
 
 down:
 	docker compose down

@@ -143,3 +143,25 @@ make down
 
 `make verify` is a fail-fast aggregate build/test command. Native `vcan` tests
 remain an eligible Linux-only profile and are not claimed when unavailable.
+
+## Database and volume backup
+
+With the Compose PostgreSQL, artifact, and validation services running,
+`make backup` creates a timestamped backup under `backups/`. It contains
+custom-format dumps of the service-owned workspace and reasoning databases,
+copies of the artifact and validation data volumes, and a manifest with each
+file's byte length and SHA-256 digest. Keep backups outside source control.
+
+Restore requires an explicit backup path:
+
+```powershell
+make restore BACKUP_DIRECTORY="E:\sentinal-x\backups\sentinelx-YYYYMMDD-HHMMSS"
+```
+
+Restore validates all files and hashes before changing Docker resources, then
+creates new, uniquely named databases and volumes. It never overwrites the
+active Compose databases or volumes. The resulting resource names are printed
+for operator-managed inspection or cleanup. To run a disposable backup/restore
+integrity drill, use `make backup-restore-check`; it compares database table
+row counts and restored volume file hashes, tests tamper rejection, and removes
+only the test resources it created.

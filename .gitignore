@@ -14,5 +14,6 @@ __pycache__/
 **/data/artifacts/
 /data/reasoning*
 /data/validation/
+/backups/
 Cargo.lock
 !Cargo.lock
